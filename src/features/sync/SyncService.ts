@@ -39,6 +39,15 @@ class SyncService {
     }, delayMs);
   }
 
+  /** Fuerza un ciclo de sync inmediato si hay conexion y no hay uno corriendo ya. */
+  async flush(tenantId: string) {
+    if (!connectivityMonitor.isOnline() || this.running) return;
+    this.running = true;
+    try { await this.processSyncQueue(tenantId); }
+    catch (error) { runtimeLogger.error("SyncService", "Fallo el ciclo de sincronizacion (flush).", error); }
+    finally { this.running = false; }
+  }
+
   private async syncIfOnline(context: SyncRuntimeContext) {
     if (!connectivityMonitor.isOnline()) return;
     if (this.running) return;

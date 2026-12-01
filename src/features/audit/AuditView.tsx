@@ -122,9 +122,10 @@ function AuditFiltersDialog({ actions, entityTypes, users, initial, onClose, onA
       <Text color="gray.500" fontSize="sm" mb="6">Combina los filtros que necesites.</Text>
       <Box display="grid" gridTemplateColumns={{ base: "1fr", md: "1fr 1fr" }} gap="5">
         <Field label="Desde"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-        <Field label="Hasta"><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
-        <Field label="Accion"><ScrollableSelect placement="top" placeholder="Todas" value={action} options={[{ value: "ALL", label: "Todas" }, ...actions.map((a) => ({ value: a, label: a }))]} onValueChange={setAction} /></Field>
-        <Field label="Tipo"><ScrollableSelect placement="top" placeholder="Todos" value={entityType} options={[{ value: "ALL", label: "Todos" }, ...entityTypes.map((t) => ({ value: t, label: t }))]} onValueChange={setEntityType} /></Field>
+        <Field label="Hasta (opcional)"><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
+        {from && !to && <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).</Text>}
+        <Field label="Accion"><ScrollableSelect placement="bottom" placeholder="Todas" value={action} options={[{ value: "ALL", label: "Todas" }, ...actions.map((a) => ({ value: a, label: a }))]} onValueChange={setAction} /></Field>
+        <Field label="Tipo"><ScrollableSelect placement="bottom" placeholder="Todos" value={entityType} options={[{ value: "ALL", label: "Todos" }, ...entityTypes.map((t) => ({ value: t, label: t }))]} onValueChange={setEntityType} /></Field>
         {users.length > 0 ? <Field label="Usuario"><ScrollableSelect placement="top" placeholder="Todos" value={userName} options={[{ value: "ALL", label: "Todos" }, ...users.map((u) => ({ value: u, label: u }))]} onValueChange={setUserName} /></Field> : null}
       </Box>
       {error ? <Text mt="3" color="red.600" fontSize="sm">{error}</Text> : null}
@@ -295,3 +296,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function Modal({ children, maxW }: { children: React.ReactNode; maxW: string }) { return <Flex position="fixed" zIndex="modal" inset="0" bg="blackAlpha.500" align="center" justify="center" p="4"><Box w="full" maxW={maxW} maxH="calc(100vh - 32px)" overflowY="auto" bg="white" borderRadius="md" boxShadow="2xl" p={{ base: "5", md: "7" }}>{children}</Box></Flex>; }
 function formatDate(value: string) { return new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(value)); }
 function formatDay(value: string) { const [y, m, d] = value.split("-"); return `${d}/${m}/${y}`; }
+function todayIso(): string { return new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" }); }

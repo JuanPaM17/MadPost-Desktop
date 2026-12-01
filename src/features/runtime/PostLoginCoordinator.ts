@@ -96,6 +96,7 @@ class PostLoginCoordinator {
   }
 
   private async reportAppVersion(tenantId: string) {
+    if (import.meta.env.DEV) return;
     try {
       await supabaseConnection.getClient().from("tenants").update({ app_version: APP_VERSION }).eq("id", tenantId);
       runtimeLogger.info("PostLoginCoordinator", "app_version reportada.", { version: APP_VERSION });

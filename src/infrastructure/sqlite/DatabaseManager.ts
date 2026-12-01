@@ -249,6 +249,26 @@ const PROD_DB = "sqlite:madpost.db";
 const DEMO_DB = "sqlite:madpost_demo.db";
 const DEMO_DB_FILENAME = "madpost_demo.db";
 
+function getActiveDbPath(): string {
+  if (!import.meta.env.DEV) return PROD_DB;
+  // Lazy import to avoid circular dep — read from localStorage directly
+  const activeId = localStorage.getItem("dev_db_active_id") ?? "default";
+  if (activeId === "default") return PROD_DB;
+  try {
+    const raw = localStorage.getItem("dev_db_instances");
+    const list: { id: string; filename: string }[] = raw ? JSON.parse(raw) : [];
+    const found = list.find((i) => i.id === activeId);
+    if (found) return `sqlite:${found.filename}`;
+  } catch { /* fallback */ }
+  return PROD_DB;
+}
+
+function getActiveFilename(): string {
+  if (!import.meta.env.DEV) return "madpost.db";
+  const path = getActiveDbPath();
+  return path.replace("sqlite:", "");
+}
+
 class DatabaseManager {
   private databasePromise: Promise<SqliteDatabase> | null = null;
   private secondaryPromise: Promise<SqliteDatabase> | null = null;
@@ -285,7 +305,7 @@ class DatabaseManager {
         await remove(DEMO_DB_FILENAME, { baseDir: BaseDirectory.AppData });
       }
     } catch { /* archivo no existe, ignorar */ }
-    await copyFile("madpost.db", DEMO_DB_FILENAME, {
+    await copyFile(getActiveFilename(), DEMO_DB_FILENAME, {
       fromPathBaseDir: BaseDirectory.AppData,
       toPathBaseDir: BaseDirectory.AppData,
     });
@@ -308,7 +328,7 @@ class DatabaseManager {
         await remove(DEMO_DB_FILENAME, { baseDir: BaseDirectory.AppData });
       }
     } catch { /* ignorar si no existe */ }
-    this.databasePromise = this.openAndMigrate(PROD_DB);
+    this.databasePromise = this.openAndMigrate(getActiveDbPath());
     await this.databasePromise;
   }
 
@@ -326,7 +346,7 @@ class DatabaseManager {
 
   async database(): Promise<SqliteDatabase> {
     if (!this.databasePromise) {
-      this.databasePromise = this.openAndMigrate(PROD_DB);
+      this.databasePromise = this.openAndMigrate(getActiveDbPath());
     }
     const primary = await this.databasePromise;
     if (!this._dualWriteEnabled) return primary;

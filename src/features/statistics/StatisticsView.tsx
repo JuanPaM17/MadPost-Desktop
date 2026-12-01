@@ -63,6 +63,16 @@ function todayIso(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
 }
 
+function bogotaStart(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 5)).toISOString();
+}
+
+function nextDate(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+}
+
 type DayPoint = { label: string; revenue: number; count: number };
 
 async function loadLast7Days(): Promise<DayPoint[]> {
@@ -93,7 +103,7 @@ async function loadLast7Days(): Promise<DayPoint[]> {
        AND s.created_at >= $2
        AND s.created_at <= $3
      GROUP BY DATE(s.created_at)`,
-    [session.tenantId, from + "T00:00:00.000Z", to + "T23:59:59.999Z"],
+    [session.tenantId, bogotaStart(from), bogotaStart(nextDate(to))],
   );
 
   const map = new Map(rows.map((r) => [r.day, { revenue: Number(r.revenue), count: Number(r.count) }]));
@@ -114,9 +124,9 @@ async function loadByHour(filters: Filters): Promise<HourPoint[]> {
     conditions.push("s.cash_session_id=$" + params.push(filters.sessionId));
   } else {
     conditions.push("s.tenant_id=$" + params.push(session.tenantId));
-    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(filters.dateFrom + "T00:00:00.000Z"));
+    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(bogotaStart(filters.dateFrom)));
     const to = filters.dateTo || todayIso();
-    conditions.push("s.created_at <= $" + params.push(to + "T23:59:59.999Z"));
+    conditions.push("s.created_at < $" + params.push(bogotaStart(nextDate(to))));
   }
 
   const where = "WHERE " + conditions.join(" AND ");
@@ -159,9 +169,9 @@ async function loadByDay(filters: Filters): Promise<DayFilterPoint[]> {
     conditions.push("s.cash_session_id=$" + params.push(filters.sessionId));
   } else {
     conditions.push("s.tenant_id=$" + params.push(session.tenantId));
-    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(filters.dateFrom + "T00:00:00.000Z"));
+    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(bogotaStart(filters.dateFrom)));
     const to = filters.dateTo || todayIso();
-    conditions.push("s.created_at <= $" + params.push(to + "T23:59:59.999Z"));
+    conditions.push("s.created_at < $" + params.push(bogotaStart(nextDate(to))));
   }
 
   const where = "WHERE " + conditions.join(" AND ");
@@ -197,9 +207,9 @@ async function loadProducts(filters: Filters): Promise<ProductRow[]> {
     conditions.push("s.cash_session_id=$" + params.push(filters.sessionId));
   } else {
     conditions.push("s.tenant_id=$" + params.push(session.tenantId));
-    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(filters.dateFrom + "T00:00:00.000Z"));
+    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(bogotaStart(filters.dateFrom)));
     const to = filters.dateTo || todayIso();
-    conditions.push("s.created_at <= $" + params.push(to + "T23:59:59.999Z"));
+    conditions.push("s.created_at < $" + params.push(bogotaStart(nextDate(to))));
   }
 
   const where = "WHERE " + conditions.join(" AND ");
@@ -249,9 +259,9 @@ async function loadAdditions(filters: Filters): Promise<AdditionRow[]> {
     conditions.push("s.cash_session_id=$" + params.push(filters.sessionId));
   } else {
     conditions.push("s.tenant_id=$" + params.push(session.tenantId));
-    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(filters.dateFrom + "T00:00:00.000Z"));
+    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(bogotaStart(filters.dateFrom)));
     const to = filters.dateTo || todayIso();
-    conditions.push("s.created_at <= $" + params.push(to + "T23:59:59.999Z"));
+    conditions.push("s.created_at < $" + params.push(bogotaStart(nextDate(to))));
   }
 
   const where = "WHERE " + conditions.join(" AND ");
@@ -284,9 +294,9 @@ async function loadCategories(filters: Filters): Promise<CategoryRow[]> {
     conditions.push("s.cash_session_id=$" + params.push(filters.sessionId));
   } else {
     conditions.push("s.tenant_id=$" + params.push(session.tenantId));
-    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(filters.dateFrom + "T00:00:00.000Z"));
+    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(bogotaStart(filters.dateFrom)));
     const to = filters.dateTo || todayIso();
-    conditions.push("s.created_at <= $" + params.push(to + "T23:59:59.999Z"));
+    conditions.push("s.created_at < $" + params.push(bogotaStart(nextDate(to))));
   }
 
   const where = "WHERE " + conditions.join(" AND ");
@@ -320,9 +330,9 @@ async function loadSellers(filters: Filters): Promise<SellerRow[]> {
     conditions.push("s.cash_session_id=$" + params.push(filters.sessionId));
   } else {
     conditions.push("s.tenant_id=$" + params.push(session.tenantId));
-    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(filters.dateFrom + "T00:00:00.000Z"));
+    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(bogotaStart(filters.dateFrom)));
     const to = filters.dateTo || todayIso();
-    conditions.push("s.created_at <= $" + params.push(to + "T23:59:59.999Z"));
+    conditions.push("s.created_at < $" + params.push(bogotaStart(nextDate(to))));
   }
 
   const where = "WHERE " + conditions.join(" AND ");
@@ -354,9 +364,9 @@ async function loadStats(filters: Filters): Promise<Stats> {
     conditions.push("s.cash_session_id=$" + params.push(filters.sessionId));
   } else {
     conditions.push("s.tenant_id=$" + params.push(session.tenantId));
-    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(filters.dateFrom + "T00:00:00.000Z"));
+    if (filters.dateFrom) conditions.push("s.created_at >= $" + params.push(bogotaStart(filters.dateFrom)));
     const to = filters.dateTo || todayIso();
-    conditions.push("s.created_at <= $" + params.push(to + "T23:59:59.999Z"));
+    conditions.push("s.created_at < $" + params.push(bogotaStart(nextDate(to))));
   }
 
   const where = "WHERE " + conditions.join(" AND ");
@@ -1039,6 +1049,7 @@ function FiltersModal({ sessions, initial, onClose, onApply }: {
           bg={!usingDates ? "purple.50" : "white"}>
           <Text mb="2" fontSize="sm" fontWeight="semibold" color={!usingDates ? "purple.700" : "gray.700"}>Por caja</Text>
           <ScrollableSelect
+            placement="bottom"
             value={sessionId ?? ""}
             placeholder="Selecciona una caja"
             options={sessionOptions}

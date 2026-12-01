@@ -58,6 +58,15 @@ class DeleteSyncService {
     }, 60_000);
   }
 
+  /** Fuerza un ciclo de deletes inmediato si hay conexion y no hay uno corriendo ya. */
+  async runNow() {
+    if (!connectivityMonitor.isOnline() || this.running) return;
+    this.running = true;
+    try { await this.processPendingDeletes(); }
+    catch (error) { runtimeLogger.error("DeleteSyncService", "Fallo el ciclo de eliminaciones (runNow).", error); }
+    finally { this.running = false; }
+  }
+
   private async runIfOnline() {
     if (!connectivityMonitor.isOnline() || this.running) return;
     this.running = true;

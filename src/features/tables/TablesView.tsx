@@ -2786,6 +2786,7 @@ function SplitBillModal({ table, scopeItems, deliveryTypes, clients, onClose, on
 function fmtMoney(v: number) {
   return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(v);
 }
+function parseMoney(value: string): number | null { const compact = value.trim().replace(/[\s.,]/g, ""); if (!compact) return null; const result = Number(compact); return Number.isFinite(result) ? result : null; }
 
 function groupAuditItems(items: TableOrderItem[]) {
   const map = new Map<string, { label: string; quantity: number; unitPrice: number; subtotal: number; note: string | null }>();
@@ -2884,7 +2885,7 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
 
   useEffect(() => {
     if (!splitCashGivenTouched) {
-      const inputNum = Math.min(Number(splitCash) || 0, total);
+      const inputNum = Math.min(parseMoney(splitCash) ?? 0, total);
       const cashPart = splitMode === "cash" ? inputNum : total - inputNum;
       setSplitCashGiven(cashPart > 0 ? String(cashPart) : "");
     }
@@ -2904,11 +2905,11 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
     }
   }
 
-  const cashNum = Number(cashGiven) || 0;
-  const splitInputNum = Math.min(Number(splitCash) || 0, total);
+  const cashNum = parseMoney(cashGiven) ?? 0;
+  const splitInputNum = Math.min(parseMoney(splitCash) ?? 0, total);
   const splitCashNum = splitMode === "cash" ? splitInputNum : total - splitInputNum;
   const splitCardNum = total - splitCashNum;
-  const splitCashGivenNum = Number(splitCashGiven) || 0;
+  const splitCashGivenNum = parseMoney(splitCashGiven) ?? 0;
   const changeCash = method === "cash" ? cashNum - total : splitCashGivenNum - splitCashNum;
   const cashInsufficient = method === "cash" ? cashNum < total : splitCashGivenNum < splitCashNum;
   const splitInvalid = method === "split" && (splitCashNum <= 0 || splitCardNum <= 0);
@@ -3082,7 +3083,7 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
           {method === "cash" && (
             <Box mb="5">
               <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-              <Input value={cashGiven} onChange={(e) => { setCashGiven(e.target.value); setCashGivenTouched(true); }} type="number" placeholder="0" />
+              <Input value={cashGiven} onChange={(e) => { setCashGiven(e.target.value); setCashGivenTouched(true); }} type="text" inputMode="numeric" placeholder="0" />
               <Flex mt="2" gap="2" flexWrap="wrap">
                 {bills.map((b) => <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>${(b / 1000).toFixed(0)}k</Button>)}
                 <Button size="xs" variant="outline" colorPalette="gray" onClick={() => { setCashGiven(String(total)); setCashGivenTouched(false); }}>Exacto</Button>
@@ -3108,7 +3109,7 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
                 ))}
               </Flex>
               <Text fontSize="sm" color="gray.600" mb="1">{splitMode === "cash" ? "Monto en efectivo" : "Monto en transferencia"}</Text>
-              <Input value={splitCash} onChange={(e) => setSplitCash(e.target.value)} type="number" placeholder="0" />
+              <Input value={splitCash} onChange={(e) => setSplitCash(e.target.value)} type="text" inputMode="numeric" placeholder="0" />
               {splitCashNum > 0 && splitCardNum > 0 && (
                 <Flex mt="2" gap="3">
                   <Flex align="center" gap="1"><Text fontSize="xs" color="gray.500">Efectivo:</Text><Text fontSize="xs" fontWeight="semibold">{fmtMoney(splitCashNum)}</Text></Flex>
@@ -3119,7 +3120,7 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
               {splitCashNum > 0 && (
                 <Box mt="4">
                   <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-                  <Input value={splitCashGiven} onChange={(e) => { setSplitCashGiven(e.target.value); setSplitCashGivenTouched(true); }} type="number" placeholder="0" />
+                  <Input value={splitCashGiven} onChange={(e) => { setSplitCashGiven(e.target.value); setSplitCashGivenTouched(true); }} type="text" inputMode="numeric" placeholder="0" />
                   <Flex mt="2" gap="2" flexWrap="wrap">
                     {bills.map((b) => <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>${(b / 1000).toFixed(0)}k</Button>)}
                     <Button size="xs" variant="outline" colorPalette="gray" onClick={() => { setSplitCashGiven(String(splitCashNum)); setSplitCashGivenTouched(false); }}>Exacto</Button>

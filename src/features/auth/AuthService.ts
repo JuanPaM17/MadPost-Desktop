@@ -159,13 +159,17 @@ export async function ensureSuperAdmin(tenantId: string) {
 // El usuario demo es de sistema, igual que SUPERADMIN.
 // No se sincroniza con Supabase, no aparece en listados, no puede editarse.
 export async function ensureDemoUser(tenantId: string) {
+  const passwordHash = await hash(DEMO_PASSWORD, 12);
   const existing = await userRepository.findByUsername(tenantId, DEMO_USERNAME);
   if (!existing || existing.role !== "DEMO") {
     const user: LocalUser = {
       id: crypto.randomUUID(), tenant_id: tenantId, username: DEMO_USERNAME,
-      password_hash: await hash(DEMO_PASSWORD, 12), display_name: "Modo Demo", role: "DEMO", active: 1,
+      password_hash: passwordHash, display_name: "Modo Demo", role: "DEMO", active: 1,
     };
     await userRepository.insert(user);
+  } else {
+    // Siempre actualizar el hash para corregir contrasenas corruptas o de versiones anteriores
+    await userRepository.updatePassword(existing.id, passwordHash);
   }
   // No llamar syncQueueRepository: el usuario demo nunca se sincroniza
 }

@@ -176,7 +176,10 @@ git push origin vX.Y.Z
 
 # 3. Publicar (compila + firma + sube release + actualiza manifiesto)
 #    El script carga la clave de firma automaticamente desde .env en la raiz del proyecto.
-.\scripts\publish-release.ps1 -Version "X.Y.Z" -Channel stable -Notes "Descripcion para los clientes"
+#    IMPORTANTE: el texto de -Notes debe ser exactamente el mismo que se agrego al historial
+#    de versiones en este archivo (seccion "Historial de versiones"), en formato Markdown.
+#    Usa -NotesFile apuntando a un archivo temporal o copia el bloque directamente.
+.\scripts\publish-release.ps1 -Version "X.Y.Z" -Channel stable -NotesFile ".\release-notes.md"
 
 # 5. Actualizar update-config.json (para el actualizador actual)
 #    Editar latestVersion y minimumVersion segun corresponda, luego:
@@ -273,6 +276,10 @@ Regla de oro: si subes una migracion de BD que rompe instalaciones viejas -> `mi
 
 ### 3. Agregar la entrada al historial de este archivo
 
+Escribe la entrada en la seccion "Historial de versiones" siguiendo el formato de las versiones anteriores.
+**Este mismo texto, en Markdown, es el que se pasa al script como `-Notes` o `-NotesFile`.**
+Son la misma fuente: lo que ven los clientes en GitHub Releases y lo que queda registrado aqui deben ser identicos.
+
 ### 4. Commit, tag y push
 
 ---
@@ -339,6 +346,19 @@ gh release create vX.Y.Z "src-tauri/target/release/bundle/nsis/MadPost Desktop_X
 ---
 
 ## Historial de versiones
+
+### v1.11.0 — Mejoras en filtros y cobro
+
+**Nuevo:**
+- En el historial de inventario ahora puedes filtrar por turno de caja, igual que en el historial de ventas. Al seleccionar un turno, las fechas se completan solas.
+
+**Mejorado:**
+- Al cobrar en efectivo o en pago dividido, los montos escritos con punto o coma como separador de miles (por ejemplo, 20.000 o 20,000) ahora se interpretan correctamente. Antes podian calcularse como $20 en lugar de $20.000.
+- En el historial de ventas, al editar una venta con pago dividido ahora puedes elegir si el monto que ingresas es el efectivo o la transferencia, para que el calculo del cambio sea correcto.
+- Los filtros de fecha en el historial de pedidos, inventario, caja y auditorias ahora muestran una nota indicando que si no se selecciona fecha final, se usa el dia de hoy como limite.
+- Las fechas en la pantalla de cajas, auditorias y estadisticas ahora reflejan correctamente la hora local en Colombia en todos los casos.
+
+---
 
 ### v1.10.0 — Gastos de caja, descuentos masivos y mejoras en historial e inventario
 

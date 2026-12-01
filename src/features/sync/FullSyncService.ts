@@ -59,6 +59,14 @@ class FullSyncService {
     report({ tableName: "__reset_nube__", totalRecords: 0, status: "DONE", error: null, logLines: [...resetLog, logLine("Datos eliminados correctamente.")] });
     if (this.cancelled) return { ok: false, completedTables: 0, progress };
 
+    // Purgar huerfanos locales: registros hijo cuyo padre ya no existe en SQLite.
+    // Pueden quedar por bugs previos (ej. delete_sale sin borrar sale_item_supplies).
+    const db = await databaseManager.database();
+    await db.execute("DELETE FROM sale_item_supplies WHERE sale_item_id NOT IN (SELECT id FROM sale_items)");
+    await db.execute("DELETE FROM sale_item_sauces WHERE sale_item_id NOT IN (SELECT id FROM sale_items)");
+    await db.execute("DELETE FROM sale_item_additions WHERE sale_item_id NOT IN (SELECT id FROM sale_items)");
+    await db.execute("DELETE FROM sale_items WHERE sale_id NOT IN (SELECT id FROM sales)");
+
     const result = await this.syncAll(onProgress, progress);
     const syncedAt = new Date().toISOString();
     if (result.ok) {

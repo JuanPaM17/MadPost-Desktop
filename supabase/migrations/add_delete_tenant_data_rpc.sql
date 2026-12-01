@@ -71,6 +71,18 @@ BEGIN
       )
     );
 
+  -- sale_item_supplies antes de sale_items (FK sale_item_supplies_sale_item_id_fkey)
+  DELETE FROM sale_item_supplies
+    WHERE sale_item_id IN (
+      SELECT id FROM sale_items
+      WHERE sale_id IN (
+        SELECT id FROM sales WHERE tenant_id = p_tenant_id
+      )
+    );
+
+  -- sale_item_supplies con tenant_id directo (huerfanos sin sale_item valido)
+  DELETE FROM sale_item_supplies WHERE tenant_id = p_tenant_id;
+
   DELETE FROM sale_items
     WHERE sale_id IN (
       SELECT id FROM sales WHERE tenant_id = p_tenant_id

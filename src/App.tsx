@@ -214,7 +214,7 @@ function App() {
       tenantId: tenant.id,
       tenantName: tenant.name,
       tenantAddress: tenant.address ?? "",
-      syncEnabled: cachedLicense?.sync_enabled === 1,
+      syncEnabled: !import.meta.env.DEV && cachedLicense?.sync_enabled === 1,
       isDemo,
     });
     await auditService.log("INICIO_SESION", "SESION", `Usuario: ${authenticatedUser.display_name || authenticatedUser.username}`, authenticatedUser.id).catch(() => {});

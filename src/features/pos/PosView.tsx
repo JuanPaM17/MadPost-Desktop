@@ -218,7 +218,7 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
   }, [total, cashGivenTouched]);
   useEffect(() => {
     if (!splitCashGivenTouched) {
-      const inputNum = Math.min(Number(splitCash) || 0, total);
+      const inputNum = Math.min(parseMoney(splitCash) ?? 0, total);
       const cashPart = splitMode === "cash" ? inputNum : total - inputNum;
       setSplitCashGiven(cashPart > 0 ? String(cashPart) : "");
     }
@@ -238,11 +238,11 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
     }
   }
 
-  const cashNum = Number(cashGiven) || 0;
-  const splitInputNum = Math.min(Number(splitCash) || 0, total);
+  const cashNum = parseMoney(cashGiven) ?? 0;
+  const splitInputNum = Math.min(parseMoney(splitCash) ?? 0, total);
   const splitCashNum = splitMode === "cash" ? splitInputNum : total - splitInputNum;
   const splitCardNum = total - splitCashNum;
-  const splitCashGivenNum = Number(splitCashGiven) || 0;
+  const splitCashGivenNum = parseMoney(splitCashGiven) ?? 0;
   const changeCash = method === "cash" ? cashNum - total : splitCashGivenNum - splitCashNum;
   const cashInsufficient = method === "cash" ? cashNum < total : splitCashGivenNum < splitCashNum;
   const splitInvalid = method === "split" && (splitCashNum <= 0 || splitCardNum <= 0);
@@ -250,14 +250,14 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
   const bills = [10_000, 20_000, 50_000, 100_000];
 
   return <Flex position="fixed" inset="0" zIndex="modal" bg="blackAlpha.600" align="center" justify="center" p="4">
-    <Box w="full" maxW="520px" maxH="calc(100vh - 32px)" overflowY="auto" bg="white" borderRadius="lg" boxShadow="2xl">
+    <Flex w="full" maxW="520px" maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="lg" boxShadow="2xl" overflow="hidden">
       {/* header */}
-      <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100">
+      <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
         <Heading size="lg">Cobrar</Heading>
         <Button size="sm" variant="ghost" onClick={onClose}><X size={18} /></Button>
       </Flex>
 
-      <Box px="6" py="5">
+      <Box flex="1" overflowY="auto" px="6" py="5">
         {/* total */}
         <Flex direction="column" align="center" mb="6">
           <Text fontSize="sm" color="gray.500" fontWeight="medium">Total</Text>
@@ -288,7 +288,7 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
         {/* cash fields */}
         {method === "cash" ? <Box mb="5">
           <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-          <Input value={cashGiven} onChange={(e) => { setCashGiven(e.target.value); setCashGivenTouched(true); }} type="number" placeholder="0" />
+          <Input value={cashGiven} onChange={(e) => { setCashGiven(e.target.value); setCashGivenTouched(true); }} type="text" inputMode="numeric" placeholder="0" />
           <Flex mt="2" gap="2" flexWrap="wrap">
             {bills.map((b) => <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>${(b / 1000).toFixed(0)}k</Button>)}
             <Button size="xs" variant="outline" colorPalette="gray" onClick={() => { setCashGiven(String(total)); setCashGivenTouched(false); }}>Exacto</Button>
@@ -312,7 +312,7 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
             ))}
           </Flex>
           <Text fontSize="sm" color="gray.600" mb="1">{splitMode === "cash" ? "Monto en efectivo" : "Monto en transferencia"}</Text>
-          <Input value={splitCash} onChange={(e) => setSplitCash(e.target.value)} type="number" placeholder="0" />
+          <Input value={splitCash} onChange={(e) => setSplitCash(e.target.value)} type="text" inputMode="numeric" placeholder="0" />
           {splitCashNum > 0 && splitCardNum > 0 ? <Flex mt="2" gap="3">
             <Flex align="center" gap="1"><Text fontSize="xs" color="gray.500">Efectivo:</Text><Text fontSize="xs" fontWeight="semibold">{money(splitCashNum)}</Text></Flex>
             <Flex align="center" gap="1"><Text fontSize="xs" color="gray.500">Tarjeta/Transfer.:</Text><Text fontSize="xs" fontWeight="semibold">{money(splitCardNum)}</Text></Flex>
@@ -320,7 +320,7 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
           {splitInvalid && splitCash !== "" ? <Text fontSize="xs" color="red.500" mt="1">Ambas partes deben ser mayores a 0</Text> : null}
           {splitCashNum > 0 ? <Box mt="4">
             <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-            <Input value={splitCashGiven} onChange={(e) => { setSplitCashGiven(e.target.value); setSplitCashGivenTouched(true); }} type="number" placeholder="0" />
+            <Input value={splitCashGiven} onChange={(e) => { setSplitCashGiven(e.target.value); setSplitCashGivenTouched(true); }} type="text" inputMode="numeric" placeholder="0" />
             <Flex mt="2" gap="2" flexWrap="wrap">
               {bills.map((b) => <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>${(b / 1000).toFixed(0)}k</Button>)}
               <Button size="xs" variant="outline" colorPalette="gray" onClick={() => { setSplitCashGiven(String(splitCashNum)); setSplitCashGivenTouched(false); }}>Exacto</Button>
@@ -340,8 +340,11 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
           <Input value={orderNote} onChange={(e) => setOrderNote(e.target.value)} placeholder="Opcional..." />
         </Box>
 
-        {/* print invoice */}
-        <Flex mb="6" align="center" justify="space-between">
+      </Box>
+
+      {/* footer fijo */}
+      <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+        <Flex mb="4" align="center" justify="space-between">
           <Box>
             <Text fontSize="sm" fontWeight="semibold" color="gray.700">Imprimir factura</Text>
             {!hasPrinter ? <Text fontSize="xs" color="gray.400">No hay impresora configurada o detectada</Text> : null}
@@ -354,8 +357,6 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
             onClick={() => setPrintInvoice((v) => !v)}
           >{printInvoice ? "Si" : "No"}</Button>
         </Flex>
-
-        {/* confirm */}
         <Button
           w="full"
           colorPalette="purple"
@@ -432,9 +433,11 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
           }}
         >Confirmar cobro</Button>
       </Box>
-    </Box>
+    </Flex>
   </Flex>;
 }
+
+function parseMoney(value: string): number | null { const compact = value.trim().replace(/[\s.,]/g, ""); if (!compact) return null; const result = Number(compact); return Number.isFinite(result) ? result : null; }
 
 function LoadingState() { return <Flex h="full" align="center" justify="center" direction="column" gap="4"><Spinner size="lg" color="#6366f1" /><Text color="gray.500">Verificando la caja...</Text></Flex>; }
 function ClosedState({ unavailable }: { unavailable: boolean }) { return <Flex h="full" align="center" justify="center" px="4"><Box w="full" maxW="500px" borderWidth="1px" borderColor={unavailable ? "red.200" : "orange.200"} bg={unavailable ? "red.50" : "orange.50"} p={{ base: "6", md: "8" }} textAlign="center"><Flex mx="auto" w="54px" h="54px" align="center" justify="center" borderRadius="full" bg={unavailable ? "red.100" : "orange.100"} color={unavailable ? "red.600" : "orange.600"}>{unavailable ? <CircleAlert size={28} /> : <LockKeyhole size={26} />}</Flex><Heading mt="5" size="md">{unavailable ? "No fue posible verificar la caja" : "Caja cerrada"}</Heading><Text mt="3" color="gray.600">{unavailable ? "Intenta ingresar nuevamente al modulo." : "Debes abrir una caja antes de realizar ventas."}</Text></Box></Flex>; }

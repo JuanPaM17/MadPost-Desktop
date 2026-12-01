@@ -90,8 +90,8 @@ async function loadSales(tenantId: string, userId: string, isAdmin: boolean, fil
     conditions.push("s.tenant_id=$" + (params.push(tenantId)));
   }
 
-  if (filters.dateFrom) conditions.push("s.created_at >= $" + (params.push(filters.dateFrom + "T00:00:00.000Z")));
-  if (filters.dateTo) conditions.push("s.created_at <= $" + (params.push(filters.dateTo + "T23:59:59.999Z")));
+  if (filters.dateFrom) conditions.push("s.created_at >= $" + (params.push(bogotaStart(filters.dateFrom))));
+  if (filters.dateTo) conditions.push("s.created_at < $" + (params.push(bogotaStart(nextDate(filters.dateTo)))));
   if (filters.paymentMethod === "SPLIT") {
     conditions.push("(COALESCE(s.cash_amount, 0) > 0 AND COALESCE(s.card_amount, 0) > 0)");
   } else if (filters.paymentMethod) {
@@ -664,14 +664,26 @@ function SaleDetailPanel({ detail, loading, onClose, onDeleted, onUpdated }: { d
       // b) Borrar en orden FK inverso
       await database.execute("DELETE FROM sale_item_sauces WHERE sale_item_id IN (SELECT id FROM sale_items WHERE sale_id=$1)", [sale.id]);
       await database.execute("DELETE FROM sale_item_additions WHERE sale_item_id IN (SELECT id FROM sale_items WHERE sale_id=$1)", [sale.id]);
+      await database.execute("DELETE FROM sale_item_supplies WHERE sale_item_id IN (SELECT id FROM sale_items WHERE sale_id=$1)", [sale.id]);
       await database.execute("DELETE FROM sale_items WHERE sale_id=$1", [sale.id]);
       await database.execute("DELETE FROM sales WHERE id=$1", [sale.id]);
+
+      // b2) Borrar stock_logs de esta factura (creacion, restauracion y ajustes retro)
+      await database.execute("DELETE FROM stock_logs WHERE item_name LIKE $1 OR item_name LIKE $2 OR item_name LIKE $3", [
+        `%[Factura ${invoiceNumber}]%`,
+        `%[Eliminacion venta ${invoiceNumber}]%`,
+        `%[Ajuste retro #${invoiceNumber}]%`,
+      ]);
+
+      // b3) Borrar audit de esta venta (CREAR_VENTA, EDITAR_VENTA y cualquier accion relacionada)
+      await database.execute("DELETE FROM audit_log_items WHERE audit_id IN (SELECT id FROM audit_log WHERE entity_id=$1)", [sale.id]);
+      await database.execute("DELETE FROM audit_log WHERE entity_id=$1", [sale.id]);
 
       // c) Encolar pending delete para Supabase
       await pendingDeletesRepository.enqueue("sales", sale.id);
 
-      // d) Audit
-      await auditService.log("ELIMINAR_VENTA", "VENTA", `Factura #${invoiceNumber}`, sale.id);
+      // d) Audit de la eliminacion: omitido intencionalmente (SUPERADMIN, no queda rastro)
+      // await auditService.log("ELIMINAR_VENTA", "VENTA", `Factura #${invoiceNumber}`, sale.id);
 
       // e) Borrar PDF cacheado (best-effort)
       try {
@@ -1260,6 +1272,7 @@ function EditSaleModal({ sale, onClose, onSaved }: {
   // Efectivo recibido en split. Si el original era SPLIT se precarga, sino vacio
   const [splitCashGiven, setSplitCashGiven] = useState(sale.cash_given != null && originalMethod === "SPLIT" ? String(sale.cash_given) : "");
   const [splitCashGivenTouched, setSplitCashGivenTouched] = useState(false);
+  const [splitMode, setSplitMode] = useState<"cash" | "card">("cash");
 
   // Al cambiar a CASH: poner total exacto si no fue tocado
   useEffect(() => {
@@ -1271,19 +1284,22 @@ function EditSaleModal({ sale, onClose, onSaved }: {
   // Split: sincronizar efectivo recibido con monto efectivo mientras no sea tocado
   useEffect(() => {
     if (method === "SPLIT" && !splitCashGivenTouched) {
-      setSplitCashGiven(splitCash);
+      const inputNum = Math.min(parseMoney(splitCash) ?? 0, total);
+      const cashPart = splitMode === "cash" ? inputNum : total - inputNum;
+      setSplitCashGiven(cashPart > 0 ? String(cashPart) : "");
     }
-  }, [splitCash, method]);
+  }, [splitCash, method, splitMode, splitCashGivenTouched]);
 
   const [notes, setNotes] = useState(sale.notes ?? "");
   const [clientName, setClientName] = useState(sale.client_name ?? "");
   const [saving, setSaving] = useState(false);
 
   // Calculos
-  const cashNum = Number(cashGiven) || 0;
-  const splitCashNum = Math.min(Number(splitCash) || 0, total);
+  const cashNum = parseMoney(cashGiven) ?? 0;
+  const splitInputNum = Math.min(parseMoney(splitCash) ?? 0, total);
+  const splitCashNum = splitMode === "cash" ? splitInputNum : total - splitInputNum;
   const splitCardNum = total - splitCashNum;
-  const splitCashGivenNum = Number(splitCashGiven) || 0;
+  const splitCashGivenNum = parseMoney(splitCashGiven) ?? 0;
   const changeCash = method === "CASH" ? cashNum - total : splitCashGivenNum - splitCashNum;
   const cashInsufficient = method === "CASH" ? cashNum < total : (splitCashNum > 0 ? splitCashGivenNum < splitCashNum : false);
   const splitInvalid = method === "SPLIT" && (splitCashNum <= 0 || splitCardNum <= 0);
@@ -1346,14 +1362,14 @@ function EditSaleModal({ sale, onClose, onSaved }: {
 
   return (
     <Flex position="fixed" inset="0" zIndex="modal" bg="blackAlpha.500" align="center" justify="center" p="4">
-      <Box w="full" maxW="460px" maxH="calc(100vh - 32px)" overflowY="auto" bg="white" borderRadius="lg" boxShadow="2xl">
+      <Flex w="full" maxW="460px" maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="lg" boxShadow="2xl" overflow="hidden">
         {/* Encabezado */}
-        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100">
+        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
           <Text fontWeight="bold" fontSize="lg">Editar Venta #{sale.invoice_number}</Text>
           <Button size="sm" variant="ghost" onClick={onClose}><X size={18} /></Button>
         </Flex>
 
-        <Box px="6" py="5">
+        <Box flex="1" overflowY="auto" px="6" py="5">
           {/* Total */}
           <Flex direction="column" align="center" mb="6">
             <Text fontSize="sm" color="gray.500" fontWeight="medium">Total</Text>
@@ -1383,7 +1399,7 @@ function EditSaleModal({ sale, onClose, onSaved }: {
               <Input
                 value={cashGiven}
                 onChange={(e) => { setCashGiven(e.target.value); setCashGivenTouched(true); }}
-                type="number" placeholder="0"
+                type="text" inputMode="numeric" placeholder="0"
               />
               <Flex mt="2" gap="2" flexWrap="wrap">
                 {BILLS.map((b) => (
@@ -1405,8 +1421,16 @@ function EditSaleModal({ sale, onClose, onSaved }: {
           {/* Dividido */}
           {method === "SPLIT" ? (
             <Box mb="5">
-              <Text fontSize="sm" color="gray.600" mb="1">Monto en efectivo</Text>
-              <Input value={splitCash} onChange={(e) => setSplitCash(e.target.value)} type="number" placeholder="0" />
+              <Flex mb="2" gap="1" p="1" bg="gray.100" borderRadius="md" w="fit-content">
+                {(["cash", "card"] as const).map((m) => (
+                  <Button key={m} size="xs" variant={splitMode === m ? "solid" : "ghost"} colorPalette={splitMode === m ? "purple" : "gray"}
+                    onClick={() => { setSplitMode(m); setSplitCashGivenTouched(false); }}>
+                    {m === "cash" ? "Efectivo primero" : "Transferencia primero"}
+                  </Button>
+                ))}
+              </Flex>
+              <Text fontSize="sm" color="gray.600" mb="1">{splitMode === "cash" ? "Monto en efectivo" : "Monto en transferencia"}</Text>
+              <Input value={splitCash} onChange={(e) => setSplitCash(e.target.value)} type="text" inputMode="numeric" placeholder="0" />
               {splitCashNum > 0 && splitCardNum > 0 ? (
                 <Flex mt="2" gap="3">
                   <Flex align="center" gap="1"><Text fontSize="xs" color="gray.500">Efectivo:</Text><Text fontSize="xs" fontWeight="semibold">{money(splitCashNum)}</Text></Flex>
@@ -1417,7 +1441,7 @@ function EditSaleModal({ sale, onClose, onSaved }: {
               {splitCashNum > 0 ? (
                 <Box mt="4">
                   <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-                  <Input value={splitCashGiven} onChange={(e) => { setSplitCashGiven(e.target.value); setSplitCashGivenTouched(true); }} type="number" placeholder="0" />
+                  <Input value={splitCashGiven} onChange={(e) => { setSplitCashGiven(e.target.value); setSplitCashGivenTouched(true); }} type="text" inputMode="numeric" placeholder="0" />
                   <Flex mt="2" gap="2" flexWrap="wrap">
                     {BILLS.map((b) => (
                       <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>
@@ -1444,11 +1468,14 @@ function EditSaleModal({ sale, onClose, onSaved }: {
           </Box>
 
           {/* Nota general */}
-          <Box mb="6">
+          <Box>
             <Text fontSize="sm" fontWeight="semibold" color="gray.700" mb="1">Nota del pedido</Text>
             <Textarea placeholder="Opcional..." value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
           </Box>
+        </Box>
 
+        {/* footer fijo */}
+        <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
           <Button
             w="full" colorPalette="purple" size="lg"
             loading={saving}
@@ -1458,7 +1485,7 @@ function EditSaleModal({ sale, onClose, onSaved }: {
             Guardar cambios
           </Button>
         </Box>
-      </Box>
+      </Flex>
     </Flex>
   );
 }
@@ -1495,9 +1522,11 @@ function FiltersModal({ filters, cashOptions, userOptions, isAdmin, onChange, on
         </Flex>
 
         <Grid templateColumns="1fr 1fr" gap="4">
-          <FieldLabel label="Caja">
-            <ScrollableSelect placement="bottom" value={filters.sessionId || "ALL"} placeholder="Todas las cajas" options={[{ value: "ALL", label: "Todas las cajas" }, ...cashOptions.map((c) => ({ value: c.id, label: c.label }))]} onValueChange={(v) => set("sessionId")(v === "ALL" ? "" : v)} />
-          </FieldLabel>
+          <Box gridColumn="1 / -1">
+            <FieldLabel label="Caja">
+              <ScrollableSelect placement="bottom" value={filters.sessionId || "ALL"} placeholder="Todas las cajas" options={[{ value: "ALL", label: "Todas las cajas" }, ...cashOptions.map((c) => ({ value: c.id, label: c.label }))]} onValueChange={(v) => set("sessionId")(v === "ALL" ? "" : v)} />
+            </FieldLabel>
+          </Box>
 
           <FieldLabel label="Metodo de pago">
             <ScrollableSelect placement="bottom" value={filters.paymentMethod || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "CASH", label: "Efectivo" }, { value: "CARD", label: "Tarjeta" }, { value: "SPLIT", label: "Dividido" }]} onValueChange={(v) => set("paymentMethod")(v === "ALL" ? "" : v)} />
@@ -1511,9 +1540,15 @@ function FiltersModal({ filters, cashOptions, userOptions, isAdmin, onChange, on
             <Input type="date" value={filters.dateFrom} onChange={(e) => set("dateFrom")(e.target.value)} />
           </FieldLabel>
 
-          <FieldLabel label="Hasta">
+          <FieldLabel label="Hasta (opcional)">
             <Input type="date" value={filters.dateTo} onChange={(e) => set("dateTo")(e.target.value)} />
           </FieldLabel>
+
+          {filters.dateFrom && !filters.dateTo && (
+            <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">
+              Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).
+            </Text>
+          )}
 
           <Box gridColumn="1 / -1">
             <FieldLabel label="Cliente">
@@ -1570,3 +1605,26 @@ function money(value: number) {
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date(value));
 }
+
+function formatDay(iso: string): string {
+  return new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(`${iso}T00:00:00`));
+}
+
+function todayIso(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+}
+
+// Medianoche de `date` en hora Bogota (UTC-5) expresada como ISO UTC.
+// "2026-11-30" -> "2026-11-30T05:00:00.000Z"
+function bogotaStart(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 5)).toISOString();
+}
+
+// Siguiente dia calendario como string YYYY-MM-DD.
+function nextDate(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+}
+
+function parseMoney(value: string): number | null { const compact = value.trim().replace(/[\s.,]/g, ""); if (!compact) return null; const result = Number(compact); return Number.isFinite(result) ? result : null; }

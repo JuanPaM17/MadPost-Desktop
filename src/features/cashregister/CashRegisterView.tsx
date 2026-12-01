@@ -42,6 +42,8 @@ import {
 } from "./CashRegisterService";
 import { databaseManager } from "../../infrastructure/sqlite/DatabaseManager";
 import { backupScheduler } from "../backup/BackupScheduler";
+import { syncService } from "../sync/SyncService";
+import { deleteSyncService } from "../sync/DeleteSyncService";
 
 type CashFilters = { dateFrom: string; dateTo: string; cajero: string };
 const EMPTY_CASH_FILTERS: CashFilters = { dateFrom: "", dateTo: "", cajero: "" };
@@ -112,9 +114,9 @@ export function CashRegisterView() {
     return sessions.filter((cash) => {
       if (query && !`#${cash.sessionNumber} ${cash.userName ?? ""} ${cash.status === "OPEN" ? "abierta" : "cerrada"}`.toLowerCase().includes(query)) return false;
       if (appliedFilters.cajero && cash.userName !== appliedFilters.cajero) return false;
-      if (appliedFilters.dateFrom && cash.openedAt < appliedFilters.dateFrom + "T00:00:00.000Z") return false;
-      const dateTo = appliedFilters.dateTo || new Date().toISOString().slice(0, 10);
-      if (cash.openedAt > dateTo + "T23:59:59.999Z") return false;
+      if (appliedFilters.dateFrom && cash.openedAt < bogotaStart(appliedFilters.dateFrom)) return false;
+      const dateTo = appliedFilters.dateTo || todayIso();
+      if (cash.openedAt >= bogotaStart(nextDate(dateTo))) return false;
       return true;
     });
   }, [sessions, search, appliedFilters]);
@@ -192,6 +194,7 @@ export function CashRegisterView() {
       const closed = await cashRegisterService.closeSession(open, open.openingAmount - totalExp);
       void backupScheduler.onCashSessionClosed(sessionContext.current()?.tenantId ?? "");
       await cashRegisterService.deleteClosedSession(closed.cash, true);
+      void deleteSyncService.runNow();
       notify.success("Caja eliminada sin registrar.");
       setDialog(null);
       await refresh();
@@ -210,6 +213,7 @@ export function CashRegisterView() {
     try {
       const s = await cashRegisterService.summary(open.id);
       await cashRegisterService.deleteClosedSession(open, s.saleCount === 0);
+      void deleteSyncService.runNow();
       setDialog(null);
       await refresh();
       notify.success("Caja eliminada.");
@@ -412,9 +416,12 @@ function CashFiltersModal({ filters, cajeroOptions, onChange, onApply, onClose }
               <Input type="date" value={filters.dateFrom} onChange={(e) => set("dateFrom")(e.target.value)} />
             </Box>
             <Box>
-              <Text mb="1" fontSize="sm" fontWeight="semibold" color="gray.700">Hasta</Text>
+              <Text mb="1" fontSize="sm" fontWeight="semibold" color="gray.700">Hasta (opcional)</Text>
               <Input type="date" value={filters.dateTo} min={filters.dateFrom || undefined} onChange={(e) => set("dateTo")(e.target.value)} />
             </Box>
+            {filters.dateFrom && !filters.dateTo && (
+              <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).</Text>
+            )}
           </Grid>
           {dateError ? (
             <Text fontSize="xs" color="red.500">La fecha Hasta no puede ser menor que Desde.</Text>
@@ -755,6 +762,7 @@ function ExpensesPanel({
     setBusy(true);
     try {
       await cashRegisterService.addExpense(session.id, desc, parsed);
+      void syncService.flush(session.tenantId);
       setDesc("");
       setAmount("");
       setShowForm(false);
@@ -784,6 +792,7 @@ function ExpensesPanel({
     setBusy(true);
     try {
       await cashRegisterService.updateExpense(id, editDesc, parsed);
+      void syncService.flush(session.tenantId);
       setEditingId(null);
       await onRefresh();
     } catch (error) {
@@ -796,6 +805,7 @@ function ExpensesPanel({
   async function remove(id: string) {
     try {
       await cashRegisterService.deleteExpense(id);
+      void deleteSyncService.runNow();
       await onRefresh();
     } catch {
       notify.error("No se pudo eliminar el gasto.");
@@ -1270,12 +1280,9 @@ function Modal({ children }: { children: React.ReactNode }) {
   );
 }
 function parseMoney(value: string) {
-  const compact = value.trim().replace(/\s/g, "");
+  const compact = value.trim().replace(/[\s.,]/g, "");
   if (!compact) return null;
-  const normalized = compact.includes(",")
-    ? compact.replace(/\./g, "").replace(",", ".")
-    : compact.replace(/\./g, "");
-  const result = Number(normalized);
+  const result = Number(compact);
   return Number.isFinite(result) ? result : null;
 }
 function money(value: number) {
@@ -1300,4 +1307,23 @@ function formatDate(value: string) {
     minute: "2-digit",
     hour12: true,
   }).format(new Date(value));
+}
+
+function formatDay(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `${day}/${month}/${year}`;
+}
+
+function todayIso(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+}
+
+function bogotaStart(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 5)).toISOString();
+}
+
+function nextDate(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
 }

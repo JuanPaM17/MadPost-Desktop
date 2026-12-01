@@ -311,8 +311,8 @@ class CashRegisterService {
     if (cash.status !== "CLOSED")
       throw new Error("Solo se pueden eliminar cajas cerradas.");
     const database = await databaseManager.database();
-    const sales = await database.select<{ id: string }[]>(
-      "SELECT id FROM sales WHERE cash_session_id=$1",
+    const sales = await database.select<{ id: string; invoice_number: string }[]>(
+      "SELECT id, invoice_number FROM sales WHERE cash_session_id=$1",
       [cash.id],
     );
     const orders = await database.select<{ id: string }[]>(
@@ -321,10 +321,18 @@ class CashRegisterService {
     );
     for (const sale of sales) {
       await syncQueueRepository.clearForRecord("sales", sale.id);
-      await database.execute("DELETE FROM sale_items WHERE sale_id=$1", [
-        sale.id,
-      ]);
+      await database.execute("DELETE FROM sale_item_sauces WHERE sale_item_id IN (SELECT id FROM sale_items WHERE sale_id=$1)", [sale.id]);
+      await database.execute("DELETE FROM sale_item_additions WHERE sale_item_id IN (SELECT id FROM sale_items WHERE sale_id=$1)", [sale.id]);
+      await database.execute("DELETE FROM sale_item_supplies WHERE sale_item_id IN (SELECT id FROM sale_items WHERE sale_id=$1)", [sale.id]);
+      await database.execute("DELETE FROM sale_items WHERE sale_id=$1", [sale.id]);
       await database.execute("DELETE FROM sales WHERE id=$1", [sale.id]);
+      await database.execute("DELETE FROM stock_logs WHERE item_name LIKE $1 OR item_name LIKE $2 OR item_name LIKE $3", [
+        `%[Factura ${sale.invoice_number}]%`,
+        `%[Eliminacion venta ${sale.invoice_number}]%`,
+        `%[Ajuste retro #${sale.invoice_number}]%`,
+      ]);
+      await database.execute("DELETE FROM audit_log_items WHERE audit_id IN (SELECT id FROM audit_log WHERE entity_id=$1)", [sale.id]);
+      await database.execute("DELETE FROM audit_log WHERE entity_id=$1", [sale.id]);
       await pendingDeletesRepository.enqueue("sales", sale.id);
     }
     for (const order of orders) {

@@ -175,6 +175,7 @@ const TABLE_NAMES: Record<string, string> = {
   sale_items: "Items de venta",
   sale_item_additions: "Adiciones de venta",
   sale_item_sauces: "Salsas de venta",
+  sale_item_supplies: "Insumos de venta",
   stock_logs: "Historial de stock",
 };
 
