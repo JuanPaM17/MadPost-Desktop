@@ -24,7 +24,22 @@ export function UpdateView() {
   const [lastCrashLog, setLastCrashLog] = useState(() => localStorage.getItem("update_crash_log") ?? "");
   const [showSteps, setShowSteps] = useState(false);
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    const crash = localStorage.getItem("update_crash_log");
+    if (crash) {
+      import("../../infrastructure/sqlite/DatabaseManager").then(({ databaseManager }) =>
+        databaseManager.database().then((db) =>
+          db.select<{ value: string }[]>("SELECT value FROM app_meta WHERE key='app_version'").then((rows) => {
+            if (rows[0]?.value === APP_VERSION) {
+              localStorage.removeItem("update_crash_log");
+              setLastCrashLog("");
+            }
+          })
+        )
+      ).catch(() => {});
+    }
+    void refresh();
+  }, []);
 
   function addCheckLog(text: string, ok: boolean | null = null) {
     setCheckLogs((prev) => [...prev, { text, ok }]);

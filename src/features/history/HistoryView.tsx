@@ -455,7 +455,7 @@ function buildSaleRequest(detail: SaleDetail): {
     sale.payment_method === "CARD" ? "CARD" : isSplit(sale.cash_amount, sale.card_amount) ? "SPLIT" : "CASH";
 
   const req: import("../pos/SaleService").SaleRequest = {
-    cash: { id: sale.cash_session_id, tenantId: "", userId: null, sessionNumber: sale.session_number ?? 0, openingAmount: 0, closingAmount: null, expectedAmount: null, status: "OPEN", openedAt: "", closedAt: null, userName: null },
+    cash: { id: sale.cash_session_id, tenantId: "", userId: null, sessionNumber: sale.session_number ?? 0, openingAmount: 0, closingAmount: null, expectedAmount: null, baseAmount: null, status: "OPEN", openedAt: "", closedAt: null, userName: null },
     items,
     paymentMethod,
     total: sale.total,

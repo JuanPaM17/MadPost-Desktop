@@ -127,7 +127,7 @@ git push origin main
 
 ## Repositorio privado — como funcionan las URLs
 
-El repositorio `JuanPaM17/Madpost-Desktop` es **privado**. Esto implica:
+El repositorio `JuanPaM17/MadPost-Desktop` es **privado**. Esto implica:
 
 - `raw.githubusercontent.com` NO es accesible sin autenticacion para los manifiestos de la rama `releases-manifest`.
 - Los assets de los releases tampoco son publicos.
@@ -161,7 +161,7 @@ o hacer el repositorio publico. Esto se decide en Fase 3.
   "pub_date": "2026-11-16T14:30:00Z",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/JuanPaM17/Madpost-Desktop/releases/download/v1.9.0/MadPost.Desktop_1.9.0_x64-setup.exe",
+      "url": "https://github.com/JuanPaM17/MadPost-Desktop/releases/download/v1.9.0/MadPost.Desktop_1.9.0_x64-setup.exe",
       "signature": "<contenido real del archivo .sig — texto base64, NO la ruta>"
     }
   }

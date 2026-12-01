@@ -163,6 +163,7 @@ class CashRegisterService {
       openingAmount,
       closingAmount: null,
       expectedAmount: null,
+      baseAmount: null,
       status: "OPEN",
       openedAt: now,
       closedAt: null,

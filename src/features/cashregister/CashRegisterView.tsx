@@ -993,9 +993,9 @@ function CloseDialog({
           checked={withBase}
           onChange={(e) => setWithBase(e.target.checked)}
         />
-        <Text as="label" htmlFor="with-base" fontSize="sm" cursor="pointer">
+        <label htmlFor="with-base" style={{ fontSize: "0.875rem", cursor: "pointer" }}>
           Dejar base para el siguiente turno
-        </Text>
+        </label>
       </Flex>
       {withBase ? (
         <>
