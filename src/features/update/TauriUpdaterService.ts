@@ -8,6 +8,7 @@ export type UpdateV2Info = {
   currentVersion: string;
   releaseNotes: string | null;
   pubDate: string | null;
+  remoteBuildId: string | null;
 };
 
 export type DownloadProgress =
@@ -29,7 +30,7 @@ class TauriUpdaterService {
     return result;
   }
 
-  async download(onProgress: (progress: DownloadProgress) => void): Promise<void> {
+  async download(onProgress: (progress: DownloadProgress) => void, forceSameVersion = false): Promise<void> {
     if (!this.checkedChannel) {
       throw new Error("No hay una actualizacion pendiente. Verifica de nuevo antes de descargar.");
     }
@@ -48,17 +49,17 @@ class TauriUpdaterService {
     );
 
     try {
-      await invoke("download_update", { channel: this.checkedChannel });
+      await invoke("download_update", { channel: this.checkedChannel, forceSameVersion });
     } finally {
       unlisten();
     }
   }
 
-  async install(): Promise<void> {
+  async install(forceSameVersion = false): Promise<void> {
     if (!this.checkedChannel) {
       throw new Error("No hay una actualizacion pendiente.");
     }
-    await invoke("install_update_v2", { channel: this.checkedChannel });
+    await invoke("install_update_v2", { channel: this.checkedChannel, forceSameVersion });
   }
 
   async relaunch(): Promise<void> {

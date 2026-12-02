@@ -1,7 +1,7 @@
 import { Badge, Box, Button, Flex, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
 import { ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Download, RefreshCw, ScrollText, WifiOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { APP_VERSION, type ReleaseEntry, updateService } from "./UpdateService";
+import { APP_VERSION, type ReleaseEntry, getLocalBuildId, updateService } from "./UpdateService";
 import { tauriUpdaterService, type UpdateV2Info } from "./TauriUpdaterService";
 import { backupService } from "../backup/BackupService";
 import { sessionContext } from "../../core/session/SessionContext";
@@ -73,14 +73,20 @@ export function UpdateView() {
 
   async function checkV2(): Promise<UpdateV2Info> {
     try {
-      addCheckLog(`Version instalada: v${APP_VERSION}`);
+      const localBuildId = await getLocalBuildId();
+      addCheckLog(`Version instalada: v${APP_VERSION}${localBuildId ? ` (build: ${localBuildId})` : ""}`);
       const prereleaseAccess = await licenseService.hasPrereleaseAccess();
       const channel = prereleaseAccess ? "beta" : "stable";
       addCheckLog(`Canal de actualizaciones: ${channel}`);
       addCheckLog("Consultando servidor de actualizaciones...");
       const result = await tauriUpdaterService.checkV2(channel);
       if (result.available && result.version) {
-        addCheckLog(`Version disponible encontrada: v${result.version}`, true);
+        const isSameVersion = result.version === APP_VERSION;
+        if (isSameVersion) {
+          addCheckLog(`Mejora de estabilidad disponible de v${result.version} (build: ${result.remoteBuildId ?? "?"})`, true);
+        } else {
+          addCheckLog(`Version disponible encontrada: v${result.version}`, true);
+        }
       } else {
         addCheckLog("Sin actualizaciones. Tienes la version mas reciente.", true);
       }
@@ -97,12 +103,13 @@ export function UpdateView() {
       } else {
         addCheckLog(`Error: ${clean}`, false);
       }
-      return { available: false, version: null, currentVersion: APP_VERSION, releaseNotes: null, pubDate: null };
+      return { available: false, version: null, currentVersion: APP_VERSION, releaseNotes: null, pubDate: null, remoteBuildId: null };
     }
   }
 
   async function install() {
     if (!resultV2?.available) return;
+    const forceSameVersion = resultV2.version === APP_VERSION;
     setInstalling(true);
     setShowSteps(true);
     setDownloadedBytes(0);
@@ -147,7 +154,7 @@ export function UpdateView() {
         } else if (progress.event === "finished") {
           addStepLog(1, "Descarga completada.");
         }
-      });
+      }, forceSameVersion);
       updateStep(1, { status: "ok" });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -166,7 +173,7 @@ export function UpdateView() {
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     try {
-      await tauriUpdaterService.install();
+      await tauriUpdaterService.install(forceSameVersion);
       // Si llega aqui NSIS no cerro el proceso (error o modo distinto)
       localStorage.setItem("update_crash_log", "Proceso interrumpido en: Relanzar aplicacion");
       updateStep(2, { status: "ok" });
@@ -220,9 +227,11 @@ export function UpdateView() {
 
       {!checking && (resultV2?.available || showSteps) ? (
         <Panel>
-          <Text color="gray.500" fontWeight="bold" fontSize="xs">NOVEDADES</Text>
+          <Text color="gray.500" fontWeight="bold" fontSize="xs">{resultV2?.version === APP_VERSION ? "MEJORA DE ESTABILIDAD" : "NOVEDADES"}</Text>
           <Text mt="3" whiteSpace="pre-wrap" color="gray.700" fontSize="sm">
-            {resultV2?.releaseNotes || "Esta version incluye mejoras para MadPost."}
+            {resultV2?.version === APP_VERSION
+              ? `Se publico una mejora de estabilidad de v${APP_VERSION} con ajustes internos. No hay cambios de funcionalidad.`
+              : (resultV2?.releaseNotes || "Esta version incluye mejoras para MadPost.")}
           </Text>
 
           {showSteps ? (
@@ -285,7 +294,10 @@ export function UpdateView() {
 function UpdateStatus({ info, hasError }: { info: UpdateV2Info | null; hasError: boolean }) {
   if (hasError) return <Flex align="center" gap="3"><Flex w="42px" h="42px" borderRadius="full" bg="red.50" color="red.500" align="center" justify="center"><WifiOff size={20} /></Flex><Box><Heading size="md" color="red.500">No se pudo verificar</Heading><Text color="gray.600" fontSize="sm">Revisa el registro para mas detalles.</Text></Box></Flex>;
   if (!info) return <Flex align="center" gap="3"><Flex w="42px" h="42px" borderRadius="full" bg="gray.100" color="gray.500" align="center" justify="center"><WifiOff size={20} /></Flex><Box><Heading size="md">Actualizaciones</Heading><Text color="gray.600" fontSize="sm">No pudimos conectarnos para buscar actualizaciones.</Text></Box></Flex>;
-  if (info.available && info.version) return <Flex align="center" gap="3"><Flex w="42px" h="42px" borderRadius="full" bg="purple.50" color="#6366f1" align="center" justify="center"><ArrowUp size={22} /></Flex><Box><Heading size="md" color="#6366f1">Nueva version: v{info.version}</Heading><Text color="gray.600" fontSize="sm">Hay una actualizacion disponible para descargar.</Text></Box></Flex>;
+  if (info.available && info.version) {
+    const isSameVersion = info.version === info.currentVersion;
+    return <Flex align="center" gap="3"><Flex w="42px" h="42px" borderRadius="full" bg="purple.50" color="#6366f1" align="center" justify="center"><ArrowUp size={22} /></Flex><Box><Heading size="md" color="#6366f1">{isSameVersion ? `Mejora de estabilidad: v${info.version}` : `Nueva version: v${info.version}`}</Heading><Text color="gray.600" fontSize="sm">{isSameVersion ? "Hay una mejora de estabilidad disponible para instalar." : "Hay una actualizacion disponible para descargar."}</Text></Box></Flex>;
+  }
   return <Flex align="center" gap="3"><Flex w="42px" h="42px" borderRadius="full" bg="green.50" color="#10b981" align="center" justify="center"><CheckCircle2 size={22} /></Flex><Box><Heading size="md" color="#10b981">Todo al dia</Heading><Text color="gray.600" fontSize="sm">Tienes la version mas reciente instalada.</Text></Box></Flex>;
 }
 

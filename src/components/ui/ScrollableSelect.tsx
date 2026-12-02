@@ -10,11 +10,16 @@ export function ScrollableSelect({ value, options, placeholder, onValueChange, d
   const [query, setQuery] = useState("");
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
   const rootRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const selected = options.find((option) => option.value === value);
   const filteredOptions = options.filter((option) => option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 
   useEffect(() => {
-    const close = (event: MouseEvent) => { if (!rootRef.current?.contains(event.target as Node)) setOpen(false); };
+    const close = (event: MouseEvent) => {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      if (dropdownRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, []);
@@ -36,7 +41,7 @@ export function ScrollableSelect({ value, options, placeholder, onValueChange, d
   }
 
   const dropdown = open ? (
-    <Box style={dropdownStyle} bg="white" borderWidth="1px" borderColor="gray.200" borderRadius="md" boxShadow="lg">
+    <Box ref={dropdownRef} style={dropdownStyle} bg="white" borderWidth="1px" borderColor="gray.200" borderRadius="md" boxShadow="lg">
       {showSearch ? <Box p="2" borderBottomWidth="1px" borderColor="gray.100"><Input autoFocus size="sm" placeholder="Buscar..." value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.stopPropagation()} /></Box> : null}
       <Box maxH="200px" overflowY="auto">
         {filteredOptions.map((option) => <Button key={option.value} type="button" w="full" minH="32px" px="3" borderRadius="0" variant="ghost" justifyContent="space-between" fontWeight="normal" onClick={() => { onValueChange(option.value); setOpen(false); }}><Text truncate>{option.label}</Text>{option.value === value ? <Check size={16} color="#6366f1" /> : null}</Button>)}

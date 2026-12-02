@@ -1515,64 +1515,72 @@ function FiltersModal({ filters, cashOptions, userOptions, isAdmin, onChange, on
 
   return (
     <Flex position="fixed" inset="0" zIndex="modal" bg="blackAlpha.500" align="center" justify="center" p="4">
-      <Box w="full" maxW="480px" maxH="calc(100vh - 32px)" overflowY="auto" bg="white" borderRadius="md" boxShadow="2xl" p="6">
-        <Flex justify="space-between" align="center" mb="5">
+      <Flex w="full" maxW="480px" maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="md" boxShadow="2xl" overflow="hidden">
+        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
           <Text fontWeight="bold" fontSize="lg">Filtros</Text>
           <Button size="sm" variant="ghost" onClick={onClose}><X size={18} /></Button>
         </Flex>
 
-        <Grid templateColumns="1fr 1fr" gap="4">
-          <Box gridColumn="1 / -1">
-            <FieldLabel label="Caja">
-              <ScrollableSelect placement="bottom" value={filters.sessionId || "ALL"} placeholder="Todas las cajas" options={[{ value: "ALL", label: "Todas las cajas" }, ...cashOptions.map((c) => ({ value: c.id, label: c.label }))]} onValueChange={(v) => set("sessionId")(v === "ALL" ? "" : v)} />
-            </FieldLabel>
-          </Box>
-
-          <FieldLabel label="Metodo de pago">
-            <ScrollableSelect placement="bottom" value={filters.paymentMethod || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "CASH", label: "Efectivo" }, { value: "CARD", label: "Tarjeta" }, { value: "SPLIT", label: "Dividido" }]} onValueChange={(v) => set("paymentMethod")(v === "ALL" ? "" : v)} />
-          </FieldLabel>
-
-          <FieldLabel label="Tipo">
-            <ScrollableSelect placement="bottom" value={filters.saleType || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "salon", label: "Salon" }, { value: "domicilio", label: "Domicilio" }]} onValueChange={(v) => set("saleType")(v === "ALL" ? "" : v)} />
-          </FieldLabel>
-
-          <FieldLabel label="Desde">
-            <Input type="date" value={filters.dateFrom} onChange={(e) => set("dateFrom")(e.target.value)} />
-          </FieldLabel>
-
-          <FieldLabel label="Hasta (opcional)">
-            <Input type="date" value={filters.dateTo} onChange={(e) => set("dateTo")(e.target.value)} />
-          </FieldLabel>
-
-          {filters.dateFrom && !filters.dateTo && (
-            <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">
-              Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).
-            </Text>
-          )}
-
-          <Box gridColumn="1 / -1">
-            <FieldLabel label="Cliente">
-              <Input placeholder="Buscar por nombre..." value={filters.clientName} onChange={(e) => set("clientName")(e.target.value)} />
-            </FieldLabel>
-          </Box>
-
-          {isAdmin ? (
-            <>
-              <FieldLabel label="Cobrado por">
-                <ScrollableSelect placement="top" value={filters.collectedBy || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, ...userOptions.map((u) => ({ value: u.id, label: u.label }))]} onValueChange={(v) => set("collectedBy")(v === "ALL" ? "" : v)} />
+        <Box flex="1" overflowY="auto" px="6" py="5">
+          <Grid templateColumns="1fr 1fr" gap="4">
+            <Box gridColumn="1 / -1">
+              <FieldLabel label="Caja">
+                <ScrollableSelect placement="bottom" value={filters.sessionId || "ALL"} placeholder="Todas las cajas" options={[{ value: "ALL", label: "Todas las cajas" }, ...cashOptions.map((c) => ({ value: c.id, label: c.label }))]} onValueChange={(v) => set("sessionId")(v === "ALL" ? "" : v)} />
               </FieldLabel>
-              <FieldLabel label="Atendido por">
-                <ScrollableSelect placement="top" value={filters.attendedBy || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, ...userOptions.map((u) => ({ value: u.id, label: u.label }))]} onValueChange={(v) => set("attendedBy")(v === "ALL" ? "" : v)} />
-              </FieldLabel>
-            </>
-          ) : null}
-        </Grid>
+            </Box>
 
-        <Flex mt="6" justify="end" gap="3">
-          <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button colorPalette="purple" onClick={onApply}>Aplicar</Button>
-        </Flex>
-      </Box>
+            <FieldLabel label="Metodo de pago">
+              <ScrollableSelect placement="bottom" value={filters.paymentMethod || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "CASH", label: "Efectivo" }, { value: "CARD", label: "Tarjeta" }, { value: "SPLIT", label: "Dividido" }]} onValueChange={(v) => set("paymentMethod")(v === "ALL" ? "" : v)} />
+            </FieldLabel>
+
+            <FieldLabel label="Tipo">
+              <ScrollableSelect placement="bottom" value={filters.saleType || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "salon", label: "Salon" }, { value: "domicilio", label: "Domicilio" }]} onValueChange={(v) => set("saleType")(v === "ALL" ? "" : v)} />
+            </FieldLabel>
+
+            <FieldLabel label="Desde">
+              <Input type="date" value={filters.dateFrom} onChange={(e) => set("dateFrom")(e.target.value)} />
+            </FieldLabel>
+
+            <FieldLabel label="Hasta (opcional)">
+              <Input type="date" value={filters.dateTo} onChange={(e) => set("dateTo")(e.target.value)} />
+            </FieldLabel>
+
+            {filters.dateFrom && !filters.dateTo && (
+              <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">
+                Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).
+              </Text>
+            )}
+
+            <Box gridColumn="1 / -1">
+              <FieldLabel label="Cliente">
+                <Input placeholder="Buscar por nombre..." value={filters.clientName} onChange={(e) => set("clientName")(e.target.value)} />
+              </FieldLabel>
+            </Box>
+
+            {isAdmin ? (
+              <>
+                <Box gridColumn="1 / -1">
+                  <FieldLabel label="Cobrado por">
+                    <ScrollableSelect placement="top" value={filters.collectedBy || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, ...userOptions.map((u) => ({ value: u.id, label: u.label }))]} onValueChange={(v) => set("collectedBy")(v === "ALL" ? "" : v)} />
+                  </FieldLabel>
+                </Box>
+                <Box gridColumn="1 / -1">
+                  <FieldLabel label="Atendido por">
+                    <ScrollableSelect placement="top" value={filters.attendedBy || "ALL"} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, ...userOptions.map((u) => ({ value: u.id, label: u.label }))]} onValueChange={(v) => set("attendedBy")(v === "ALL" ? "" : v)} />
+                  </FieldLabel>
+                </Box>
+              </>
+            ) : null}
+          </Grid>
+        </Box>
+
+        <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Flex justify="end" gap="3">
+            <Button variant="outline" onClick={onClose}>Cancelar</Button>
+            <Button colorPalette="purple" onClick={onApply}>Aplicar</Button>
+          </Flex>
+        </Box>
+      </Flex>
     </Flex>
   );
 }

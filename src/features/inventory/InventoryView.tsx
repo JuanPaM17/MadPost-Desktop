@@ -201,27 +201,43 @@ function HistoryFiltersDialog({ types, users, sessions, initial, onClose, onAppl
 
   const sessionOptions = [{ value: "ALL", label: "Todas las cajas" }, ...sessions.map((s) => ({ value: s.id, label: sessionLabel(s) }))];
 
-  return <Modal maxW="500px">
-    <Heading size="md">Filtros del historial</Heading>
-    <Text mt="2" color="gray.500">Combina los filtros que necesites.</Text>
-    <Grid mt="6" templateColumns="1fr 1fr" gap="4">
-      <Box gridColumn="1 / -1">
-        <Field label="Caja">
-          <ScrollableSelect placement="bottom" value={sessId || "ALL"} placeholder="Todas las cajas" options={sessionOptions} onValueChange={(v) => handleSessionChange(v === "ALL" ? "" : v)} />
-        </Field>
-      </Box>
-      {users.length > 0 ? <Box gridColumn="span 2"><Field label="Persona"><ScrollableSelect placement="bottom" value={user || "ALL"} placeholder="Todas las personas" options={[{ value: "ALL", label: "Todas las personas" }, ...users.map((u) => ({ value: u, label: u }))]} onValueChange={(v) => setUser(v === "ALL" ? "" : v)} /></Field></Box> : null}
-      <Field label="Desde"><Input type="date" value={from} onChange={(event) => handleFromChange(event.target.value)} /></Field>
-      <Field label="Hasta (opcional)"><Input type="date" value={to} onChange={(event) => handleToChange(event.target.value)} /></Field>
-      {from && !to && <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).</Text>}
-      <Field label="Tipo de movimiento"><ScrollableSelect placement="top" value={type} placeholder="Todos los tipos" options={[{ value: "ALL", label: "Todos los tipos" }, ...types.map((entry) => ({ value: entry, label: inventoryTypeLabel(entry) }))]} onValueChange={setType} /></Field>
-      <Field label="Origen"><ScrollableSelect placement="top" value={org} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "manual", label: "Manual" }, { value: "venta", label: "Venta" }]} onValueChange={setOrg} /></Field>
-      <Field label="Tipo de cambio"><ScrollableSelect placement="top" value={delta} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "positive", label: "Positivo" }, { value: "negative", label: "Negativo" }]} onValueChange={setDelta} /></Field>
-      <Field label="Razon"><ScrollableSelect placement="top" value={reason} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "normal", label: "Sin skips" }, { value: "skip", label: "Solo skips" }]} onValueChange={setReason} /></Field>
-    </Grid>
-    {error ? <Text mt="3" color="red.600" fontSize="sm">{error}</Text> : null}
-    <Flex justify="end" gap="3" mt="7"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button colorPalette="purple" onClick={apply}><Check size={17} />Aplicar</Button></Flex>
-  </Modal>;
+  return (
+    <Flex position="fixed" zIndex="modal" inset="0" bg="blackAlpha.500" align="center" justify="center" p="4">
+      <Flex w="full" maxW="500px" maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="md" boxShadow="2xl" overflow="hidden">
+        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Box>
+            <Heading size="md">Filtros del historial</Heading>
+            <Text mt="1" color="gray.500" fontSize="sm">Combina los filtros que necesites.</Text>
+          </Box>
+          <Button size="sm" variant="ghost" onClick={onClose}><X size={18} /></Button>
+        </Flex>
+        <Box flex="1" overflowY="auto" px="6" py="5">
+          <Grid templateColumns="1fr 1fr" gap="4">
+            <Box gridColumn="1 / -1">
+              <Field label="Caja">
+                <ScrollableSelect placement="bottom" value={sessId || "ALL"} placeholder="Todas las cajas" options={sessionOptions} onValueChange={(v) => handleSessionChange(v === "ALL" ? "" : v)} />
+              </Field>
+            </Box>
+            {users.length > 0 ? <Box gridColumn="span 2"><Field label="Persona"><ScrollableSelect placement="bottom" value={user || "ALL"} placeholder="Todas las personas" options={[{ value: "ALL", label: "Todas las personas" }, ...users.map((u) => ({ value: u, label: u }))]} onValueChange={(v) => setUser(v === "ALL" ? "" : v)} /></Field></Box> : null}
+            <Field label="Desde"><Input type="date" value={from} onChange={(event) => handleFromChange(event.target.value)} /></Field>
+            <Field label="Hasta (opcional)"><Input type="date" value={to} onChange={(event) => handleToChange(event.target.value)} /></Field>
+            {from && !to && <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).</Text>}
+            <Field label="Tipo de movimiento"><ScrollableSelect placement="top" value={type} placeholder="Todos los tipos" options={[{ value: "ALL", label: "Todos los tipos" }, ...types.map((entry) => ({ value: entry, label: inventoryTypeLabel(entry) }))]} onValueChange={setType} /></Field>
+            <Field label="Origen"><ScrollableSelect placement="top" value={org} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "manual", label: "Manual" }, { value: "venta", label: "Venta" }]} onValueChange={setOrg} /></Field>
+            <Field label="Tipo de cambio"><ScrollableSelect placement="top" value={delta} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "positive", label: "Positivo" }, { value: "negative", label: "Negativo" }]} onValueChange={setDelta} /></Field>
+            <Field label="Razon"><ScrollableSelect placement="top" value={reason} placeholder="Todos" options={[{ value: "ALL", label: "Todos" }, { value: "normal", label: "Sin skips" }, { value: "skip", label: "Solo skips" }]} onValueChange={setReason} /></Field>
+          </Grid>
+          {error ? <Text mt="3" color="red.600" fontSize="sm">{error}</Text> : null}
+        </Box>
+        <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Flex justify="end" gap="3">
+            <Button variant="outline" onClick={onClose}>Cancelar</Button>
+            <Button colorPalette="purple" onClick={apply}><Check size={17} />Aplicar</Button>
+          </Flex>
+        </Box>
+      </Flex>
+    </Flex>
+  );
 }
 
 function StockSummaryDialog({ rows, dateFrom, dateTo, onClose }: { rows: InventorySummaryRow[]; dateFrom: string; dateTo: string; onClose: () => void }) { const [exporting, setExporting] = useState(false); const sections: Array<{ type: InventoryItemType; title: string }> = [{ type: "SUPPLY", title: "Insumos compartidos" }, { type: "PRODUCT", title: "Stock directo" }, { type: "ADDITION", title: "Adiciones" }]; const summaryHeaders = ["Item", "Stock inicio", "Stock fin", "Entradas", "Ventas", "Ajuste"]; async function exportExcel() { setExporting(true); try { await excelService.exportWorkbook(`resumen-inventario-${dateFrom}-${dateTo}`, sections.map((section) => ({ name: section.title, headers: summaryHeaders, rows: rows.filter((row) => row.itemType === section.type).map((row) => ({ Item: row.itemName, "Stock inicio": formatStock(row.stockStart), "Stock fin": formatStock(row.stockEnd), Entradas: row.entries, Ventas: row.sales, Ajuste: row.adjustment })) }))); } catch (error) { notify.error("No se pudo exportar el Excel", error instanceof Error ? error.message : "Intenta de nuevo."); } finally { setExporting(false); } } return <Modal maxW="940px"><Heading size="md">Resumen: {formatDay(dateFrom)} al {formatDay(dateTo)}</Heading><Box mt="5" maxH="560px" overflowY="auto">{sections.map((section) => { const items = rows.filter((row) => row.itemType === section.type); return items.length ? <Box key={section.type} mb="7"><Heading size="sm" mb="3">{section.title}</Heading><Box overflowX="auto"><Table.Root size="sm" minW="700px"><Table.Header><Table.Row><Table.ColumnHeader>Item</Table.ColumnHeader><Table.ColumnHeader>Stock inicio</Table.ColumnHeader><Table.ColumnHeader>Stock fin</Table.ColumnHeader><Table.ColumnHeader>Entradas</Table.ColumnHeader><Table.ColumnHeader>Ventas</Table.ColumnHeader><Table.ColumnHeader>Ajuste</Table.ColumnHeader></Table.Row></Table.Header><Table.Body>{items.map((row) => <Table.Row key={`${row.itemType}:${row.itemId}`}><Table.Cell>{row.itemName}</Table.Cell><Table.Cell>{formatStock(row.stockStart)}</Table.Cell><Table.Cell>{formatStock(row.stockEnd)}</Table.Cell><Table.Cell>{formatStock(row.entries)}</Table.Cell><Table.Cell color="purple.600" fontWeight="bold">{formatStock(row.sales)}</Table.Cell><Table.Cell color={row.adjustment < 0 ? "red.600" : "green.600"} fontWeight="semibold">{formatDelta(row.adjustment)}</Table.Cell></Table.Row>)}</Table.Body></Table.Root></Box></Box> : null; })}{!rows.length ? <Text py="8" textAlign="center" color="gray.500">No hay movimientos para resumir.</Text> : null}</Box><Text color="gray.500" fontSize="xs">Entradas: movimientos positivos manuales. Ventas: consumos asociados a factura. Ajuste: correcciones y restauraciones.</Text><Flex justify="space-between" mt="6" gap="3"><Button colorPalette="green" variant="outline" onClick={() => void exportExcel()} loading={exporting} disabled={!rows.length}><Download size={17} />Exportar Excel</Button><Button onClick={onClose}>Cerrar</Button></Flex></Modal>; }

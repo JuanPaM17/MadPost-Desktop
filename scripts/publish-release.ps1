@@ -261,9 +261,6 @@ if (-not $semver) { Write-Fail "Version '$Version' no es SemVer valido. Ej: 1.9.
 if ($Channel -eq "stable" -and $semver.PreRelease) {
     Write-Fail "Canal 'stable' requiere version sin pre-release. '$Version' tiene pre-release '$($semver.PreRelease)'."
 }
-if ($Channel -eq "beta" -and -not $semver.PreRelease) {
-    Write-Fail "Canal 'beta' requiere version con pre-release (ej: 1.10.0-beta.1). '$Version' no tiene pre-release."
-}
 Write-Ok "Version $Version es valida para canal $Channel"
 
 # ---------------------------------------------------------------------------
@@ -376,6 +373,11 @@ $sigPath = Join-Path $bundleDir $localSigName
 if (-not $SkipBuild) {
     Write-Step "Compilando (npm run tauri build)"
 
+    # Generar build_id basado en timestamp UTC — identifica de forma unica este compilado
+    $BuildId = [datetime]::UtcNow.ToString("yyyyMMdd-HHmmss")
+    $env:MADPOST_BUILD_ID = $BuildId
+    Write-Ok "Build ID generado: $BuildId"
+
     if ($DryRun) {
         Write-Warn "DryRun activo: se omite la compilacion real."
     } else {
@@ -391,6 +393,7 @@ if (-not $SkipBuild) {
         }
     }
 } else {
+    $BuildId = ""
     Write-Step "SkipBuild: verificando artefacto existente"
     if (-not (Test-Path $exePath)) {
         Write-Fail "No encontrado: $exePath`nCompila primero con 'npm run tauri build' o quita -SkipBuild."
@@ -439,6 +442,7 @@ $manifestDryRun = [ordered]@{
         }
     }
 }
+if ($BuildId) { $manifestDryRun["build_id"] = $BuildId }
 
 if ($DryRun) {
     Write-Step "DryRun: manifiesto generado localmente (sin push ni release)"
@@ -528,8 +532,9 @@ $manifest = [ordered]@{
         }
     }
 }
+if ($BuildId) { $manifest["build_id"] = $BuildId }
 $manifestJson = $manifest | ConvertTo-Json -Depth 10 -Compress
-Write-Ok "Manifiesto generado (firma real del .sig incluida)"
+Write-Ok "Manifiesto generado (firma real del .sig incluida)$(if ($BuildId) { " | Build ID: $BuildId" })"
 
 # ---------------------------------------------------------------------------
 # 9. SUBIR MANIFIESTO COMO ASSET DEL RELEASE
@@ -663,6 +668,7 @@ Write-Host " PUBLICACION COMPLETADA" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "  Version  : v$Version"
 Write-Host "  Canal    : $Channel"
+if ($BuildId) { Write-Host "  Build ID : $BuildId" }
 Write-Host "  Release  : https://github.com/$Repo/releases/tag/v$Version"
 Write-Host "  Exe URL  : $exeAssetUrl"
 Write-Host "  Manifiesto asset: https://github.com/$Repo/releases/download/v$Version/$manifestFileName"

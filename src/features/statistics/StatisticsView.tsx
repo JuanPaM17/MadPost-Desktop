@@ -1040,55 +1040,63 @@ function FiltersModal({ sessions, initial, onClose, onApply }: {
 
   return (
     <Flex position="fixed" zIndex="modal" inset="0" bg="blackAlpha.500" align="center" justify="center" p="4">
-      <Box w="full" maxW="500px" bg="white" borderRadius="md" boxShadow="2xl" p="7">
-        <Text fontWeight="bold" fontSize="lg" mb="1">Filtros</Text>
-        <Text fontSize="sm" color="gray.500" mb="5">Selecciona filtro por caja o por rango de fechas. Solo uno aplica a la vez.</Text>
-
-        <Box mb="4" p="4" borderWidth="1px" borderRadius="md"
-          borderColor={!usingDates ? "purple.300" : "gray.200"}
-          bg={!usingDates ? "purple.50" : "white"}>
-          <Text mb="2" fontSize="sm" fontWeight="semibold" color={!usingDates ? "purple.700" : "gray.700"}>Por caja</Text>
-          <ScrollableSelect
-            placement="bottom"
-            value={sessionId ?? ""}
-            placeholder="Selecciona una caja"
-            options={sessionOptions}
-            onValueChange={(v) => switchToSession(v || null)}
-          />
-        </Box>
-
-        <Box mb="5" p="4" borderWidth="1px" borderRadius="md"
-          borderColor={usingDates ? "purple.300" : "gray.200"}
-          bg={usingDates ? "purple.50" : "white"}>
-          <Text mb="3" fontSize="sm" fontWeight="semibold" color={usingDates ? "purple.700" : "gray.700"}>Por rango de fechas</Text>
-          <Box mb="3">
-            <Text mb="1" fontSize="xs" color="gray.500">Desde *</Text>
-            <input type="date" value={dateFrom}
-              onChange={(e) => switchToDates(e.target.value, dateTo)}
-              style={{ width: "100%", padding: "7px 12px", border: `1px solid ${usingDates ? "#c4b5fd" : "#e2e8f0"}`, borderRadius: "6px", fontSize: "14px", background: "transparent" }}
-            />
-          </Box>
+      <Flex w="full" maxW="500px" maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="md" boxShadow="2xl" overflow="hidden">
+        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
           <Box>
-            <Text mb="1" fontSize="xs" color="gray.500">Hasta (opcional)</Text>
-            <input type="date" value={dateTo}
-              onChange={(e) => switchToDates(dateFrom, e.target.value)}
-              style={{ width: "100%", padding: "7px 12px", border: `1px solid ${usingDates ? "#c4b5fd" : "#e2e8f0"}`, borderRadius: "6px", fontSize: "14px", background: "transparent" }}
-            />
-            {usingDates && !dateTo && (
-              <Text mt="1" fontSize="xs" color="purple.500">
-                Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).
-              </Text>
-            )}
+            <Text fontWeight="bold" fontSize="lg">Filtros</Text>
+            <Text fontSize="sm" color="gray.500">Selecciona filtro por caja o por rango de fechas. Solo uno aplica a la vez.</Text>
           </Box>
+        </Flex>
+
+        <Box flex="1" overflowY="auto" px="6" py="5">
+          <Box mb="4" p="4" borderWidth="1px" borderRadius="md"
+            borderColor={!usingDates ? "purple.300" : "gray.200"}
+            bg={!usingDates ? "purple.50" : "white"}>
+            <Text mb="2" fontSize="sm" fontWeight="semibold" color={!usingDates ? "purple.700" : "gray.700"}>Por caja</Text>
+            <ScrollableSelect
+              placement="bottom"
+              value={sessionId ?? ""}
+              placeholder="Selecciona una caja"
+              options={sessionOptions}
+              onValueChange={(v) => switchToSession(v || null)}
+            />
+          </Box>
+
+          <Box mb="5" p="4" borderWidth="1px" borderRadius="md"
+            borderColor={usingDates ? "purple.300" : "gray.200"}
+            bg={usingDates ? "purple.50" : "white"}>
+            <Text mb="3" fontSize="sm" fontWeight="semibold" color={usingDates ? "purple.700" : "gray.700"}>Por rango de fechas</Text>
+            <Box mb="3">
+              <Text mb="1" fontSize="xs" color="gray.500">Desde *</Text>
+              <input type="date" value={dateFrom}
+                onChange={(e) => switchToDates(e.target.value, dateTo)}
+                style={{ width: "100%", padding: "7px 12px", border: `1px solid ${usingDates ? "#c4b5fd" : "#e2e8f0"}`, borderRadius: "6px", fontSize: "14px", background: "transparent" }}
+              />
+            </Box>
+            <Box>
+              <Text mb="1" fontSize="xs" color="gray.500">Hasta (opcional)</Text>
+              <input type="date" value={dateTo}
+                onChange={(e) => switchToDates(dateFrom, e.target.value)}
+                style={{ width: "100%", padding: "7px 12px", border: `1px solid ${usingDates ? "#c4b5fd" : "#e2e8f0"}`, borderRadius: "6px", fontSize: "14px", background: "transparent" }}
+              />
+              {usingDates && !dateTo && (
+                <Text mt="1" fontSize="xs" color="purple.500">
+                  Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).
+                </Text>
+              )}
+            </Box>
+          </Box>
+
+          {error && <Text color="red.600" fontSize="sm">{error}</Text>}
         </Box>
 
-        {error && <Text mb="3" color="red.600" fontSize="sm">{error}</Text>}
-
-        <Flex justify="end" gap="3">
-          <Button variant="outline" onClick={onClose}><X size={16} />Cancelar</Button>
-          <Button colorPalette="purple" onClick={apply}><Check size={16} />Aplicar</Button>
-        </Flex>
-      </Box>
+        <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Flex justify="end" gap="3">
+            <Button variant="outline" onClick={onClose}><X size={16} />Cancelar</Button>
+            <Button colorPalette="purple" onClick={apply}><Check size={16} />Aplicar</Button>
+          </Flex>
+        </Box>
+      </Flex>
     </Flex>
   );
 }

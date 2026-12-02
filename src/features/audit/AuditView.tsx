@@ -1,6 +1,6 @@
 import { Badge, Box, Button, Flex, Input, Stack, Table, Text } from "@chakra-ui/react";
 import type { AuditItem } from "./AuditEntry";
-import { Check, Filter, Search } from "lucide-react";
+import { Check, Filter, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AuditEntry } from "./AuditEntry";
 import { auditService } from "./AuditService";
@@ -108,6 +108,18 @@ export function AuditView() {
   );
 }
 
+const ACTIONS_BY_TYPE: Record<string, string[]> = {
+  CAJA: ["ABRIR_CAJA", "CERRAR_CAJA", "ELIMINAR_CAJA"],
+  USUARIOS: ["CREAR_USUARIO", "RESET_PASSWORD", "CAMBIAR_PASSWORD", "EDITAR_USUARIO", "ACTIVAR_USUARIO", "DESACTIVAR_USUARIO", "ELIMINAR_USUARIO"],
+  VENTA: ["CREAR_VENTA", "EDITAR_VENTA"],
+  MESA: ["CANCELAR_MESA", "COBRAR_MESA", "ELIMINAR_ITEM_MESA", "CANCELAR_CLIENTE", "COBRAR_CLIENTE"],
+  CATALOGO: ["CREAR_PRODUCTO", "EDITAR_PRODUCTO", "ACTIVAR_PRODUCTO", "DESACTIVAR_PRODUCTO", "ELIMINAR_PRODUCTO", "CREAR_CATEGORIA", "EDITAR_CATEGORIA", "ACTIVAR_CATEGORIA", "DESACTIVAR_CATEGORIA", "ELIMINAR_CATEGORIA", "CREAR_ADICION", "EDITAR_ADICION", "ACTIVAR_ADICION", "DESACTIVAR_ADICION", "ELIMINAR_ADICION", "CREAR_SALSA", "EDITAR_SALSA", "ACTIVAR_SALSA", "DESACTIVAR_SALSA", "ELIMINAR_SALSA", "CREAR_DESCUENTO", "EDITAR_DESCUENTO", "ACTIVAR_DESCUENTO", "DESACTIVAR_DESCUENTO", "ELIMINAR_DESCUENTO", "CREAR_COMBO", "EDITAR_COMBO", "ACTIVAR_COMBO", "DESACTIVAR_COMBO", "ELIMINAR_COMBO", "DESACTIVAR_INSUMO"],
+  INVENTARIO: ["CREAR_INSUMO", "EDITAR_INSUMO", "ELIMINAR_INSUMO", "AJUSTAR_INSUMO"],
+  CONFIGURACION: ["EDITAR_CONFIG_NEGOCIO", "EDITAR_CONFIG_IMPRESION", "EDITAR_CONFIG_VENTAS"],
+  ROLES: ["CREAR_ROL", "EDITAR_ROL", "ELIMINAR_ROL", "EDITAR_PERMISOS_ROL"],
+  SESION: ["INICIO_SESION", "CIERRE_SESION"],
+};
+
 function AuditFiltersDialog({ actions, entityTypes, users, initial, onClose, onApply, onClear, maxW }: { actions: string[]; entityTypes: string[]; users: string[]; initial: ActiveFilters; onClose: () => void; onApply: (f: ActiveFilters) => void; onClear: () => void; maxW?: string }) {
   const [from, setFrom] = useState(initial.dateFrom);
   const [to, setTo] = useState(initial.dateTo);
@@ -115,25 +127,48 @@ function AuditFiltersDialog({ actions, entityTypes, users, initial, onClose, onA
   const [entityType, setEntityType] = useState(initial.entityType);
   const [userName, setUserName] = useState(initial.userName);
   const [error, setError] = useState("");
+
+  const allowedActions = entityType !== "ALL" ? (ACTIONS_BY_TYPE[entityType] ?? []) : null;
+  const filteredActions = allowedActions ? actions.filter((a) => allowedActions.includes(a)) : actions;
+
+  function handleTypeChange(newType: string) {
+    setEntityType(newType);
+    if (newType !== "ALL") {
+      const allowed = ACTIONS_BY_TYPE[newType] ?? [];
+      if (action !== "ALL" && !allowed.includes(action)) setAction("ALL");
+    }
+  }
+
   function apply() { if (to && from && to < from) { setError("La fecha final no puede ser anterior a la inicial."); return; } onApply({ dateFrom: from, dateTo: to, action, entityType, userName }); }
   return (
-    <Modal maxW={maxW ?? "500px"}>
-      <Text fontWeight="bold" fontSize="lg" mb="1">Filtros</Text>
-      <Text color="gray.500" fontSize="sm" mb="6">Combina los filtros que necesites.</Text>
-      <Box display="grid" gridTemplateColumns={{ base: "1fr", md: "1fr 1fr" }} gap="5">
-        <Field label="Desde"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-        <Field label="Hasta (opcional)"><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
-        {from && !to && <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).</Text>}
-        <Field label="Accion"><ScrollableSelect placement="bottom" placeholder="Todas" value={action} options={[{ value: "ALL", label: "Todas" }, ...actions.map((a) => ({ value: a, label: a }))]} onValueChange={setAction} /></Field>
-        <Field label="Tipo"><ScrollableSelect placement="bottom" placeholder="Todos" value={entityType} options={[{ value: "ALL", label: "Todos" }, ...entityTypes.map((t) => ({ value: t, label: t }))]} onValueChange={setEntityType} /></Field>
-        {users.length > 0 ? <Field label="Usuario"><ScrollableSelect placement="top" placeholder="Todos" value={userName} options={[{ value: "ALL", label: "Todos" }, ...users.map((u) => ({ value: u, label: u }))]} onValueChange={setUserName} /></Field> : null}
-      </Box>
-      {error ? <Text mt="3" color="red.600" fontSize="sm">{error}</Text> : null}
-      <Flex justify="space-between" mt="7" gap="3">
-        <Button variant="outline" onClick={() => { onClear(); onClose(); }}>Limpiar todo</Button>
-        <Flex gap="3"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button colorPalette="purple" onClick={apply}><Check size={17} />Aplicar</Button></Flex>
+    <Flex position="fixed" zIndex="modal" inset="0" bg="blackAlpha.500" align="center" justify="center" p="4">
+      <Flex w="full" maxW={maxW ?? "500px"} maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="md" boxShadow="2xl" overflow="hidden">
+        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Box>
+            <Text fontWeight="bold" fontSize="lg">Filtros</Text>
+            <Text color="gray.500" fontSize="sm">Combina los filtros que necesites.</Text>
+          </Box>
+          <Button size="sm" variant="ghost" onClick={onClose}><X size={18} /></Button>
+        </Flex>
+        <Box flex="1" overflowY="auto" px="6" py="5">
+          <Box display="grid" gridTemplateColumns={{ base: "1fr", md: "1fr 1fr" }} gap="5">
+            <Field label="Desde"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+            <Field label="Hasta (opcional)"><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
+            {from && !to && <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).</Text>}
+            <Field label="Tipo"><ScrollableSelect placement="bottom" placeholder="Todos" value={entityType} options={[{ value: "ALL", label: "Todos" }, ...entityTypes.map((t) => ({ value: t, label: t }))]} onValueChange={handleTypeChange} /></Field>
+            <Field label="Accion"><ScrollableSelect placement="bottom" placeholder="Todas" value={action} options={[{ value: "ALL", label: "Todas" }, ...filteredActions.map((a) => ({ value: a, label: a }))]} onValueChange={setAction} /></Field>
+            {users.length > 0 ? <Field label="Usuario"><ScrollableSelect placement="top" placeholder="Todos" value={userName} options={[{ value: "ALL", label: "Todos" }, ...users.map((u) => ({ value: u, label: u }))]} onValueChange={setUserName} /></Field> : null}
+          </Box>
+          {error ? <Text mt="3" color="red.600" fontSize="sm">{error}</Text> : null}
+        </Box>
+        <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Flex justify="space-between" gap="3">
+            <Button variant="outline" onClick={() => { onClear(); onClose(); }}>Limpiar todo</Button>
+            <Flex gap="3"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button colorPalette="purple" onClick={apply}><Check size={17} />Aplicar</Button></Flex>
+          </Flex>
+        </Box>
       </Flex>
-    </Modal>
+    </Flex>
   );
 }
 

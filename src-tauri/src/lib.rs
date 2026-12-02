@@ -22,7 +22,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(mobile_api::MobileRuntimeState::default())
         .manage(DownloadedUpdate(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![get_hostname, ensure_scheduled_tasks_registered, start_mobile_api, stop_mobile_api, mobile_api_status, publish_mdns, unpublish_mdns, broadcast_table_updated, list_releases, check_for_update_v2, download_update, install_update_v2, open_help_url, save_export_file, save_and_open_cash_close_pdf, save_and_open_invoice_pdf, open_cash_drawer, print_comanda, list_printers, store_logo, open_backups_folder, r2_configuration, r2_test_connection, r2_list_objects, r2_put_object, r2_delete_object, export_db_backup, restore_db_backup, exit_app])
+        .invoke_handler(tauri::generate_handler![get_hostname, ensure_scheduled_tasks_registered, start_mobile_api, stop_mobile_api, mobile_api_status, publish_mdns, unpublish_mdns, broadcast_table_updated, list_releases, check_for_update_v2, download_update, install_update_v2, get_build_id, open_help_url, save_export_file, save_and_open_cash_close_pdf, save_and_open_invoice_pdf, open_cash_drawer, print_comanda, list_printers, store_logo, open_backups_folder, r2_configuration, r2_test_connection, r2_list_objects, r2_put_object, r2_delete_object, export_db_backup, restore_db_backup, exit_app])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -107,6 +107,13 @@ pub struct UpdateV2Result {
     pub current_version: String,
     pub release_notes: Option<String>,
     pub pub_date: Option<String>,
+    /// build_id del manifiesto remoto, si estaba presente.
+    pub remote_build_id: Option<String>,
+}
+
+#[tauri::command]
+fn get_build_id() -> String {
+    option_env!("MADPOST_BUILD_ID").unwrap_or("").to_string()
 }
 
 /// Verifica actualizaciones usando tauri-plugin-updater con el endpoint del canal indicado.
@@ -122,6 +129,7 @@ async fn check_for_update_v2(app: tauri::AppHandle, channel: String) -> Result<U
             current_version: env!("CARGO_PKG_VERSION").to_string(),
             release_notes: None,
             pub_date: None,
+            remote_build_id: None,
         });
     }
 
@@ -162,6 +170,30 @@ async fn check_for_update_v2(app: tauri::AppHandle, channel: String) -> Result<U
 
     let updater = builder.build().map_err(|e| format!("No se pudo construir el updater: {e}"))?;
 
+    // Descargar el manifiesto crudo para extraer build_id (campo extra no expuesto por el plugin)
+    let manifest_url = format!(
+        "https://raw.githubusercontent.com/{repo}/releases-manifest/{manifest_name}"
+    );
+    let raw_manifest: Option<serde_json::Value> = async {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .ok()?;
+        let mut req = client.get(&manifest_url).header("User-Agent", "MadPost-Desktop");
+        if let Some(token) = option_env!("MADPOST_GITHUB_TOKEN").filter(|t| !t.is_empty()) {
+            req = req.header("Authorization", format!("Bearer {token}"));
+        }
+        let text = req.send().await.ok()?.text().await.ok()?;
+        serde_json::from_str(&text).ok()
+    }.await;
+    let remote_build_id = raw_manifest
+        .as_ref()
+        .and_then(|m| m.get("build_id"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let local_build_id = option_env!("MADPOST_BUILD_ID").unwrap_or("").to_string();
+
     match updater.check().await {
         Ok(Some(update)) => Ok(UpdateV2Result {
             available: true,
@@ -169,20 +201,39 @@ async fn check_for_update_v2(app: tauri::AppHandle, channel: String) -> Result<U
             current_version: update.current_version.clone(),
             release_notes: update.body.clone(),
             pub_date: update.date.map(|d| d.to_string()),
+            remote_build_id,
         }),
-        Ok(None) => Ok(UpdateV2Result {
-            available: false,
-            version: None,
-            current_version: env!("CARGO_PKG_VERSION").to_string(),
-            release_notes: None,
-            pub_date: None,
-        }),
+        Ok(None) => {
+            // Misma version SemVer: verificar si el build_id difiere (recompilacion sin bump de version)
+            let build_changed = remote_build_id.as_deref().map(|r| !r.is_empty() && r != local_build_id).unwrap_or(false);
+            if build_changed {
+                // Hay un build nuevo para la misma version — reportar como disponible
+                let current = env!("CARGO_PKG_VERSION").to_string();
+                Ok(UpdateV2Result {
+                    available: true,
+                    version: Some(current.clone()),
+                    current_version: current,
+                    release_notes: raw_manifest.as_ref().and_then(|m| m.get("notes")).and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    pub_date: raw_manifest.as_ref().and_then(|m| m.get("pub_date")).and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    remote_build_id,
+                })
+            } else {
+                Ok(UpdateV2Result {
+                    available: false,
+                    version: None,
+                    current_version: env!("CARGO_PKG_VERSION").to_string(),
+                    release_notes: None,
+                    pub_date: None,
+                    remote_build_id,
+                })
+            }
+        },
         Err(e) => Err(format!("Error al verificar actualizaciones: {e}")),
     }
 }
 
 #[tauri::command]
-async fn download_update(app: tauri::AppHandle, channel: String) -> Result<(), String> {
+async fn download_update(app: tauri::AppHandle, channel: String, force_same_version: bool) -> Result<(), String> {
     let repo = option_env!("MADPOST_GITHUB_REPO").unwrap_or("");
     if repo.is_empty() { return Err("MADPOST_GITHUB_REPO no configurado.".to_string()); }
 
@@ -192,6 +243,10 @@ async fn download_update(app: tauri::AppHandle, channel: String) -> Result<(), S
     let mut builder = app.updater_builder()
         .endpoints(vec![endpoint.parse().map_err(|e| format!("URL invalida: {e}"))?])
         .map_err(|e| format!("No se pudo configurar endpoint: {e}"))?;
+
+    if force_same_version {
+        builder = builder.version_comparator(|_current, _update| true);
+    }
 
     if let Some(token) = option_env!("MADPOST_GITHUB_TOKEN").filter(|t| !t.is_empty()) {
         builder = builder.header("Authorization", format!("Bearer {token}"))
@@ -228,7 +283,7 @@ async fn download_update(app: tauri::AppHandle, channel: String) -> Result<(), S
 }
 
 #[tauri::command]
-async fn install_update_v2(app: tauri::AppHandle, channel: String) -> Result<(), String> {
+async fn install_update_v2(app: tauri::AppHandle, channel: String, force_same_version: bool) -> Result<(), String> {
     let repo = option_env!("MADPOST_GITHUB_REPO").unwrap_or("");
     if repo.is_empty() { return Err("MADPOST_GITHUB_REPO no configurado.".to_string()); }
 
@@ -238,6 +293,10 @@ async fn install_update_v2(app: tauri::AppHandle, channel: String) -> Result<(),
     let mut builder = app.updater_builder()
         .endpoints(vec![endpoint.parse().map_err(|e| format!("URL invalida: {e}"))?])
         .map_err(|e| format!("No se pudo configurar endpoint: {e}"))?;
+
+    if force_same_version {
+        builder = builder.version_comparator(|_current, _update| true);
+    }
 
     if let Some(token) = option_env!("MADPOST_GITHUB_TOKEN").filter(|t| !t.is_empty()) {
         builder = builder.header("Authorization", format!("Bearer {token}"))

@@ -94,27 +94,35 @@ function UserFiltersDialog({ roles, isSuperAdmin, roleFilter, statusFilter, onCl
     ...roles.filter((r) => isSuperAdmin || r.name !== "SUPERADMIN").map((r) => ({ value: r.name, label: roleLabel(r.name) })),
     ...(isSuperAdmin ? [{ value: "SUPERADMIN", label: "Super Admin" }] : []),
   ];
-  return <Modal maxW="460px">
-    <Flex justify="space-between" align="center" mb="5">
-      <Heading size="md">Filtros de usuarios</Heading>
-      <Button size="sm" variant="ghost" onClick={onClose}><X size={17} /></Button>
-    </Flex>
-    <Stack gap="5">
-      <Field label="Rol">
-        <ScrollableSelect placement="bottom" value={draftRole} placeholder="Todos los roles" options={roleOptions} onValueChange={setDraftRole} />
-      </Field>
-      <Field label="Estado">
-        <ScrollableSelect placement="bottom" value={draftStatus} placeholder="Todos los estados" options={[{ value: "ALL", label: "Todos los estados" }, { value: "1", label: "Activos" }, { value: "0", label: "Inactivos" }]} onValueChange={setDraftStatus} />
-      </Field>
-    </Stack>
-    <Flex justify="space-between" gap="3" mt="7">
-      <Button variant="ghost" onClick={() => { setDraftRole("ALL"); setDraftStatus("ALL"); }}>Limpiar filtros</Button>
-      <Flex gap="3">
-        <Button variant="outline" onClick={onClose}>Cancelar</Button>
-        <Button colorPalette="purple" onClick={() => onApply(draftRole, draftStatus)}><Check size={17} />Aplicar</Button>
+  return (
+    <Flex position="fixed" zIndex="modal" inset="0" bg="blackAlpha.600" align="center" justify="center" p="5">
+      <Flex w="full" maxW="460px" maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="md" boxShadow="2xl" overflow="hidden">
+        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Heading size="md">Filtros de usuarios</Heading>
+          <Button size="sm" variant="ghost" onClick={onClose}><X size={17} /></Button>
+        </Flex>
+        <Box flex="1" overflowY="auto" px="6" py="5">
+          <Stack gap="5">
+            <Field label="Rol">
+              <ScrollableSelect placement="bottom" value={draftRole} placeholder="Todos los roles" options={roleOptions} onValueChange={setDraftRole} />
+            </Field>
+            <Field label="Estado">
+              <ScrollableSelect placement="bottom" value={draftStatus} placeholder="Todos los estados" options={[{ value: "ALL", label: "Todos los estados" }, { value: "1", label: "Activos" }, { value: "0", label: "Inactivos" }]} onValueChange={setDraftStatus} />
+            </Field>
+          </Stack>
+        </Box>
+        <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Flex justify="space-between" gap="3">
+            <Button variant="ghost" onClick={() => { setDraftRole("ALL"); setDraftStatus("ALL"); }}>Limpiar filtros</Button>
+            <Flex gap="3">
+              <Button variant="outline" onClick={onClose}>Cancelar</Button>
+              <Button colorPalette="purple" onClick={() => onApply(draftRole, draftStatus)}><Check size={17} />Aplicar</Button>
+            </Flex>
+          </Flex>
+        </Box>
       </Flex>
     </Flex>
-  </Modal>;
+  );
 }
 function ResetPasswordDialog({ user, onClose, onSaved }: { user: LocalUser; onClose: () => void; onSaved: () => void }) {
   const [password, setPassword] = useState("");

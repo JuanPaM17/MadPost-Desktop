@@ -34,7 +34,35 @@ export function ProductsTab({ canEdit }: { canEdit: boolean }) {
 function ProductFiltersDialog({ categories, category, status, stockMode, onClose, onApply }: { categories: CategoryOption[]; category: string; status: string; stockMode: string; onClose: () => void; onApply: (filters: { category: string; status: string; stockMode: string }) => void }) {
   const [draftCategory, setDraftCategory] = useState(category); const [draftStatus, setDraftStatus] = useState(status); const [draftStockMode, setDraftStockMode] = useState(stockMode);
   function clear() { setDraftCategory("ALL"); setDraftStatus("ALL"); setDraftStockMode("ALL"); }
-  return <Modal maxW="500px"><Heading size="md">Filtros de productos</Heading><Text mt="2" color="gray.500">Refina el listado por categoria, estado o control de inventario.</Text><Stack mt="6" gap="5"><Field label="Categoria"><ScrollableSelect placement="bottom" value={draftCategory} placeholder="Todas las categorias" options={[{ value: "ALL", label: "Todas las categorias" }, ...categories.map((item) => ({ value: item.id, label: item.name }))]} onValueChange={setDraftCategory} /></Field><Field label="Estado"><ScrollableSelect placement="bottom" value={draftStatus} placeholder="Todos los estados" options={[{ value: "ALL", label: "Todos los estados" }, { value: "1", label: "Activos" }, { value: "0", label: "Desactivados" }]} onValueChange={setDraftStatus} /></Field><Field label="Control de stock"><ScrollableSelect placement="top" value={draftStockMode} placeholder="Todos los controles" options={[{ value: "ALL", label: "Todos los controles" }, { value: "infinite", label: "Inventario infinito" }, { value: "direct", label: "Stock directo" }, { value: "supplies", label: "Insumos compartidos" }]} onValueChange={setDraftStockMode} /></Field></Stack><Flex justify="space-between" gap="3" mt="7"><Button variant="ghost" onClick={clear}>Limpiar filtros</Button><Flex gap="3"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button colorPalette="purple" onClick={() => onApply({ category: draftCategory, status: draftStatus, stockMode: draftStockMode })}><Check size={17} />Aplicar</Button></Flex></Flex></Modal>;
+  return (
+    <Flex position="fixed" zIndex="modal" inset="0" bg="blackAlpha.500" align="center" justify="center" p="4">
+      <Flex w="full" maxW="500px" maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="md" boxShadow="2xl" overflow="hidden">
+        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Box>
+            <Heading size="md">Filtros de productos</Heading>
+            <Text mt="1" color="gray.500" fontSize="sm">Refina el listado por categoria, estado o control de inventario.</Text>
+          </Box>
+          <Button size="sm" variant="ghost" onClick={onClose}><X size={18} /></Button>
+        </Flex>
+        <Box flex="1" overflowY="auto" px="6" py="5">
+          <Stack gap="5">
+            <Field label="Categoria"><ScrollableSelect placement="bottom" value={draftCategory} placeholder="Todas las categorias" options={[{ value: "ALL", label: "Todas las categorias" }, ...categories.map((item) => ({ value: item.id, label: item.name }))]} onValueChange={setDraftCategory} /></Field>
+            <Field label="Estado"><ScrollableSelect placement="bottom" value={draftStatus} placeholder="Todos los estados" options={[{ value: "ALL", label: "Todos los estados" }, { value: "1", label: "Activos" }, { value: "0", label: "Desactivados" }]} onValueChange={setDraftStatus} /></Field>
+            <Field label="Control de stock"><ScrollableSelect placement="top" value={draftStockMode} placeholder="Todos los controles" options={[{ value: "ALL", label: "Todos los controles" }, { value: "infinite", label: "Inventario infinito" }, { value: "direct", label: "Stock directo" }, { value: "supplies", label: "Insumos compartidos" }]} onValueChange={setDraftStockMode} /></Field>
+          </Stack>
+        </Box>
+        <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Flex justify="space-between" gap="3">
+            <Button variant="ghost" onClick={clear}>Limpiar filtros</Button>
+            <Flex gap="3">
+              <Button variant="outline" onClick={onClose}>Cancelar</Button>
+              <Button colorPalette="purple" onClick={() => onApply({ category: draftCategory, status: draftStatus, stockMode: draftStockMode })}><Check size={17} />Aplicar</Button>
+            </Flex>
+          </Flex>
+        </Box>
+      </Flex>
+    </Flex>
+  );
 }
 
 function ProductDialog({ product, onClose, onSaved }: { product: Product | null; onClose: () => void; onSaved: (product: Product) => Promise<void> }) {

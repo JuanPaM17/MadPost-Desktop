@@ -7,7 +7,7 @@ import { syncCommandPoller } from "../sync/SyncCommandPoller";
 import { mobileDevicesService } from "../api/MobileDevicesService";
 import { posService } from "../pos/PosService";
 import { businessConfigService, printerService } from "../config/BusinessConfigService";
-import { APP_VERSION } from "../update/UpdateService";
+import { APP_VERSION, getLocalBuildId } from "../update/UpdateService";
 import { supabaseConnection } from "../../infrastructure/supabase/SupabaseClient";
 import { appCache } from "../../infrastructure/AppCache";
 import { rolesService } from "../roles/RolesService";
@@ -98,8 +98,9 @@ class PostLoginCoordinator {
   private async reportAppVersion(tenantId: string) {
     if (import.meta.env.DEV) return;
     try {
+      const buildId = await getLocalBuildId();
       await supabaseConnection.getClient().from("tenants").update({ app_version: APP_VERSION }).eq("id", tenantId);
-      runtimeLogger.info("PostLoginCoordinator", "app_version reportada.", { version: APP_VERSION });
+      runtimeLogger.info("PostLoginCoordinator", "app_version reportada.", { version: APP_VERSION, buildId: buildId || "(sin build_id)" });
     } catch (error) {
       runtimeLogger.error("PostLoginCoordinator", "No fue posible reportar app_version.", error);
     }

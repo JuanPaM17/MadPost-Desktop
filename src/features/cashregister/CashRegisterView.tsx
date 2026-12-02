@@ -392,47 +392,51 @@ function CashFiltersModal({ filters, cajeroOptions, onChange, onApply, onClose }
 
   return (
     <Flex position="fixed" inset="0" zIndex="modal" bg="blackAlpha.500" align="center" justify="center" p="4">
-      <Box w="full" maxW="420px" bg="white" borderRadius="md" boxShadow="2xl" p="6">
-        <Flex justify="space-between" align="center" mb="5">
+      <Flex w="full" maxW="420px" maxH="calc(100vh - 32px)" direction="column" bg="white" borderRadius="md" boxShadow="2xl" overflow="hidden">
+        <Flex px="6" pt="6" pb="4" align="center" justify="space-between" borderBottomWidth="1px" borderColor="gray.100" flexShrink="0">
           <Text fontWeight="bold" fontSize="lg">Filtros</Text>
           <Button size="sm" variant="ghost" onClick={onClose}><X size={18} /></Button>
         </Flex>
 
-        <Stack gap="4">
-          <Box>
-            <Text mb="1" fontSize="sm" fontWeight="semibold" color="gray.700">Cajero</Text>
-            <ScrollableSelect
-              placement="bottom"
-              value={filters.cajero || "ALL"}
-              placeholder="Todos"
-              options={[{ value: "ALL", label: "Todos" }, ...cajeroOptions.map((n) => ({ value: n, label: n }))]}
-              onValueChange={(v) => set("cajero")(v === "ALL" ? "" : v)}
-            />
-          </Box>
-
-          <Grid templateColumns="1fr 1fr" gap="4">
+        <Box flex="1" overflowY="auto" px="6" py="5">
+          <Stack gap="4">
             <Box>
-              <Text mb="1" fontSize="sm" fontWeight="semibold" color="gray.700">Desde</Text>
-              <Input type="date" value={filters.dateFrom} onChange={(e) => set("dateFrom")(e.target.value)} />
+              <Text mb="1" fontSize="sm" fontWeight="semibold" color="gray.700">Cajero</Text>
+              <ScrollableSelect
+                placement="bottom"
+                value={filters.cajero || "ALL"}
+                placeholder="Todos"
+                options={[{ value: "ALL", label: "Todos" }, ...cajeroOptions.map((n) => ({ value: n, label: n }))]}
+                onValueChange={(v) => set("cajero")(v === "ALL" ? "" : v)}
+              />
             </Box>
-            <Box>
-              <Text mb="1" fontSize="sm" fontWeight="semibold" color="gray.700">Hasta (opcional)</Text>
-              <Input type="date" value={filters.dateTo} min={filters.dateFrom || undefined} onChange={(e) => set("dateTo")(e.target.value)} />
-            </Box>
-            {filters.dateFrom && !filters.dateTo && (
-              <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).</Text>
-            )}
-          </Grid>
-          {dateError ? (
-            <Text fontSize="xs" color="red.500">La fecha Hasta no puede ser menor que Desde.</Text>
-          ) : null}
-        </Stack>
 
-        <Flex mt="6" justify="end" gap="3">
-          <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button colorPalette="purple" disabled={!!dateError} onClick={onApply}>Aplicar</Button>
-        </Flex>
-      </Box>
+            <Grid templateColumns="1fr 1fr" gap="4">
+              <Box>
+                <Text mb="1" fontSize="sm" fontWeight="semibold" color="gray.700">Desde</Text>
+                <Input type="date" value={filters.dateFrom} onChange={(e) => set("dateFrom")(e.target.value)} />
+              </Box>
+              <Box>
+                <Text mb="1" fontSize="sm" fontWeight="semibold" color="gray.700">Hasta (opcional)</Text>
+                <Input type="date" value={filters.dateTo} min={filters.dateFrom || undefined} onChange={(e) => set("dateTo")(e.target.value)} />
+              </Box>
+              {filters.dateFrom && !filters.dateTo && (
+                <Text gridColumn="1 / -1" fontSize="xs" color="purple.500">Si no se selecciona, se usa la fecha de hoy como limite ({formatDay(todayIso())}).</Text>
+              )}
+            </Grid>
+            {dateError ? (
+              <Text fontSize="xs" color="red.500">La fecha Hasta no puede ser menor que Desde.</Text>
+            ) : null}
+          </Stack>
+        </Box>
+
+        <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          <Flex justify="end" gap="3">
+            <Button variant="outline" onClick={onClose}>Cancelar</Button>
+            <Button colorPalette="purple" disabled={!!dateError} onClick={onApply}>Aplicar</Button>
+          </Flex>
+        </Box>
+      </Flex>
     </Flex>
   );
 }
