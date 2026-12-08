@@ -1,10 +1,12 @@
 import { Badge, Box, Button, Flex, Input, Stack, Table, Text } from "@chakra-ui/react";
 import type { AuditItem } from "./AuditEntry";
-import { Check, Filter, Search, X } from "lucide-react";
+import { Check, Filter, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AuditEntry } from "./AuditEntry";
 import { auditService } from "./AuditService";
 import { PaginationControls } from "../../components/ui/PaginationControls";
+import { SearchInput } from "../../components/ui/SearchInput";
+import { normalize } from "../pos/ProductCatalog";
 import { ScrollableSelect } from "../../components/ui/ScrollableSelect";
 
 type ActiveFilters = { dateFrom: string; dateTo: string; action: string; entityType: string; userName: string };
@@ -24,9 +26,9 @@ export function AuditView() {
   const [active, setActive] = useState<ActiveFilters>(EMPTY_FILTERS);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalize(search.trim());
     if (!q) return entries;
-    return entries.filter((e) => e.details?.toLowerCase().includes(q) || e.userName?.toLowerCase().includes(q) || e.entityType.toLowerCase().includes(q));
+    return entries.filter((e) => normalize(e.details ?? "").includes(q) || normalize(e.userName ?? "").includes(q) || normalize(e.entityType).includes(q));
   }, [entries, search]);
   const pageItems = useMemo(() => pageSize ? filtered.slice((page - 1) * pageSize, page * pageSize) : filtered, [filtered, page, pageSize]);
 
@@ -54,10 +56,7 @@ export function AuditView() {
   return (
     <Box w="full" maxW="1280px" mx="auto">
       <Flex gap="3" wrap="wrap" mb="5" align="center">
-        <Box flex="1" minW={{ base: "full", md: "280px" }} position="relative">
-          <Search size={17} color="#6b7280" style={{ position: "absolute", left: 12, top: 11, zIndex: 1 }} />
-          <Input pl="10" placeholder="Buscar por detalle, usuario o tipo..." value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-        </Box>
+        <SearchInput flex="1" minW={{ base: "full", md: "280px" }} placeholder="Buscar por detalle, usuario o tipo..." value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
         <Button variant="outline" onClick={() => setFiltersOpen(true)}>
           <Filter size={18} />Filtros{activeFilterCount ? ` (${activeFilterCount})` : ""}
         </Button>

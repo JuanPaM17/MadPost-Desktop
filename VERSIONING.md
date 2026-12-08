@@ -347,6 +347,22 @@ gh release create vX.Y.Z "src-tauri/target/release/bundle/nsis/MadPost Desktop_X
 
 ## Historial de versiones
 
+### v1.12.0 — Historial por item, mejoras en descuentos y buscadores
+
+**Nuevo:**
+- En el inventario, cada insumo, producto con stock y adicion ahora tiene un boton de historial que muestra todos sus movimientos de stock. Puedes filtrar por turno de caja o por rango de fechas directamente desde ahi.
+- En el catalogo de descuentos hay un nuevo boton "Mas opciones" que te permite activar todos, desactivar todos o eliminar todos los descuentos de una vez.
+- En el historial de ventas puedes filtrar por uno o varios productos especificos para ver solo las ventas donde aparecen.
+- En la pantalla de Roles y Permisos ahora hay un buscador para encontrar permisos rapido por nombre.
+
+**Mejorado:**
+- Todos los buscadores del sistema ahora tienen un boton X para borrar el texto con un clic, y al presionar Escape el campo se limpia automaticamente.
+- Al agregar un producto a una mesa, ya puedes presionar Enter para confirmar sin tener que mover el mouse al boton.
+- Al agregar un gasto desde la caja, el cursor cae directamente en el campo de descripcion para escribir sin hacer clic.
+- En el detalle de una mesa, productos iguales que tengan diferentes insumos omitidos se muestran como items separados, tal como se pidieron.
+
+---
+
 ### v1.11.0 — Mejoras en filtros y cobro
 
 **Nuevo:**

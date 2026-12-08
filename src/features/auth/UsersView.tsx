@@ -1,5 +1,5 @@
 import { Badge, Box, Button, Flex, Heading, Input, Stack, Table, Text } from "@chakra-ui/react";
-import { Check, Filter, KeyRound, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Check, Filter, KeyRound, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LocalUser, UserRole } from "../../core/types";
 import { sessionContext } from "../../core/session/SessionContext";
@@ -7,16 +7,17 @@ import { notify } from "../../components/ui/AppToaster";
 import { ScrollableSelect } from "../../components/ui/ScrollableSelect";
 import { authService } from "./AuthService";
 import { PaginationControls } from "../../components/ui/PaginationControls";
+import { SearchInput } from "../../components/ui/SearchInput";
 import { rolesService, type Role } from "../roles/RolesService";
 
 type Editor = { user: LocalUser | null; username: string; name: string; password: string; role: string };
 
 export function UsersView({ onCurrentUserUpdated, onUsersChanged }: { onCurrentUserUpdated: (user: LocalUser) => void; onUsersChanged?: () => void }) {
   const session = sessionContext.current(); const isSuperAdmin = session?.user.role === "SUPERADMIN"; const canManage = sessionContext.hasPermission("users.manage"); const isAdmin = isSuperAdmin || session?.user.role === "ADMIN"; const [users, setUsers] = useState<LocalUser[]>([]); const [roles, setRoles] = useState<Role[]>([]); const [query, setQuery] = useState(""); const [roleFilter, setRoleFilter] = useState("ALL"); const [statusFilter, setStatusFilter] = useState("ALL"); const [filtersOpen, setFiltersOpen] = useState(false); const [editor, setEditor] = useState<Editor | null>(null); const [resetTarget, setResetTarget] = useState<LocalUser | null>(null); const [recoveryCode, setRecoveryCode] = useState<string | null>(null); const [confirm, setConfirm] = useState<{ user: LocalUser; mode: "delete" | "deactivate" } | null>(null); const [pageSize, setPageSize] = useState(10); const [page, setPage] = useState(1); const tenantId = session?.tenantId ?? "";
-  const refresh = useCallback(async () => { try { const [userList, roleList] = await Promise.all([authService.listUsers(tenantId), rolesService.listRoles(tenantId)]); setUsers(userList); setRoles(roleList); } catch { notify.error("No fue posible cargar los usuarios."); } }, [tenantId]);
+  const refresh = useCallback(async () => { try { const [userList, roleList] = await Promise.all([authService.listUsers(tenantId, isSuperAdmin), rolesService.listRoles(tenantId)]); setUsers(userList); setRoles(roleList); } catch { notify.error("No fue posible cargar los usuarios."); } }, [tenantId, isSuperAdmin]);
   useEffect(() => { void refresh(); }, [refresh]);
   const filtered = useMemo(() => users.filter((user) =>
-    (isSuperAdmin || user.role !== "SUPERADMIN") &&
+    (isSuperAdmin || (user.role !== "SUPERADMIN" && user.role !== "DEMO")) &&
     `${user.username} ${user.display_name ?? ""} ${roleLabel(user.role)}`.toLowerCase().includes(query.toLowerCase().trim()) &&
     (roleFilter === "ALL" || user.role === roleFilter) &&
     (statusFilter === "ALL" || String(user.active) === statusFilter)
@@ -31,10 +32,7 @@ export function UsersView({ onCurrentUserUpdated, onUsersChanged }: { onCurrentU
   const confirmMessage = confirm?.mode === "delete" ? `Eliminar a '${confirm.user.username}'? Esta accion no se puede deshacer.` : `Desactivar a '${confirm?.user.username ?? ""}'? No podra iniciar sesion.`;
   return <Box maxW="1180px" mx="auto">
     <Flex gap="3" mb="5" wrap="wrap">
-      <Box flex="1" minW={{ base: "full", md: "260px" }} position="relative">
-        <Search size={17} color="#6b7280" style={{ position: "absolute", left: 12, top: 11, zIndex: 1 }} />
-        <Input pl="10" placeholder="Buscar usuario, nombre o rol..." value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
-      </Box>
+      <SearchInput flex="1" minW={{ base: "full", md: "260px" }} placeholder="Buscar usuario, nombre o rol..." value={query} onChange={(v) => { setQuery(v); setPage(1); }} />
       <Button variant="outline" onClick={() => setFiltersOpen(true)}><Filter size={18} />Filtros</Button>
       {canManage ? <Button colorPalette="purple" onClick={() => setEditor({ user: null, username: "", name: "", password: "", role: "SELLER" })}><Plus size={17} />Nuevo usuario</Button> : null}
     </Flex>
@@ -81,7 +79,7 @@ export function UsersView({ onCurrentUserUpdated, onUsersChanged }: { onCurrentU
 
 function UserEditor({ editor, isSelf, isSuperAdmin, roles, onChange, onClose, onSave }: { editor: Editor; isSelf: boolean; isSuperAdmin: boolean; roles: Role[]; onChange: (value: Editor | null) => void; onClose: () => void; onSave: () => void }) {
   const update = (values: Partial<Editor>) => onChange({ ...editor, ...values });
-  const roleOptions = [...roles.filter((r) => isSuperAdmin || r.name !== "SUPERADMIN").map((r) => ({ value: r.name, label: roleLabel(r.name) })), ...(isSuperAdmin ? [{ value: "SUPERADMIN", label: "Super Admin" }] : [])];
+  const roleOptions = [...roles.filter((r) => isSuperAdmin || r.name !== "SUPERADMIN").map((r) => ({ value: r.name, label: roleLabel(r.name) })), ...(isSuperAdmin ? [{ value: "SUPERADMIN", label: "Super Admin" }, { value: "DEMO", label: "Demo" }] : [])];
   return <Modal><Flex justify="space-between" align="center" mb="5"><Heading size="md">{editor.user ? "Editar usuario" : "Nuevo usuario"}</Heading><Button size="sm" variant="ghost" onClick={onClose}><X size={17} /></Button></Flex><Stack gap="4"><Field label="Usuario *"><Input autoFocus value={editor.username} onChange={(event) => update({ username: event.target.value })} /></Field><Field label="Nombre"><Input value={editor.name} onChange={(event) => update({ name: event.target.value })} /></Field>{!editor.user ? <Field label="Contrasena *"><Input type="password" value={editor.password} placeholder="Minimo 4 caracteres" onChange={(event) => update({ password: event.target.value })} /></Field> : null}<Field label="Rol"><ScrollableSelect placement="bottom" value={editor.role} placeholder="Selecciona un rol" disabled={isSelf} options={roleOptions} onValueChange={(value) => update({ role: value })} /></Field><Flex justify="end" gap="3"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button colorPalette="purple" onClick={onSave}><Check size={17} />Guardar</Button></Flex></Stack></Modal>;
 }
 function CodeDialog({ code, onClose }: { code: string; onClose: () => void }) { return <Modal><Flex justify="space-between" align="center" mb="5"><Heading size="md">Codigo de acceso</Heading><Button size="sm" variant="ghost" onClick={onClose}><X size={17} /></Button></Flex><Text color="gray.600">Comparte este codigo una sola vez con el usuario.</Text><Box mt="5" p="4" bg="purple.50" borderWidth="1px" borderColor="purple.200" fontFamily="mono" fontWeight="bold" textAlign="center">{code}</Box><Flex mt="5" justify="end"><Button colorPalette="purple" onClick={onClose}>Listo</Button></Flex></Modal>; }
@@ -161,4 +159,4 @@ function ResetPasswordDialog({ user, onClose, onSaved }: { user: LocalUser; onCl
 
 function Modal({ children, maxW = "460px" }: { children: React.ReactNode; maxW?: string }) { return <Flex position="fixed" inset="0" zIndex="modal" bg="blackAlpha.600" align="center" justify="center" p="5"><Box w="full" maxW={maxW} bg="white" borderRadius="md" p="6" boxShadow="2xl">{children}</Box></Flex>; }
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <Box><Text mb="2" fontWeight="semibold" fontSize="sm">{label}</Text>{children}</Box>; }
-function roleLabel(role: string) { return role === "ADMIN" ? "Administrador" : role === "SELLER" ? "Vendedor" : role === "SUPERADMIN" ? "Super Admin" : role; }
+function roleLabel(role: string) { return role === "ADMIN" ? "Administrador" : role === "SELLER" ? "Vendedor" : role === "SUPERADMIN" ? "Super Admin" : role === "DEMO" ? "Demo" : role; }

@@ -1,9 +1,11 @@
 import { Badge, Box, Button, Flex, Grid, Input, Separator, Table, Text, Textarea } from "@chakra-ui/react";
-import { Filter, MessageCircle, Pencil, Printer, Receipt, Search, Trash2, X } from "lucide-react";
+import { Filter, MessageCircle, Pencil, Printer, Receipt, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sessionContext } from "../../core/session/SessionContext";
 import { databaseManager } from "../../infrastructure/sqlite/DatabaseManager";
 import { PaginationControls } from "../../components/ui/PaginationControls";
+import { SearchInput } from "../../components/ui/SearchInput";
+import { normalize } from "../pos/ProductCatalog";
 import { ScrollableSelect } from "../../components/ui/ScrollableSelect";
 import { Tip } from "../../components/ui/Tip";
 import { businessConfigService, DEV_PRINTER_NAME, printerService } from "../config/BusinessConfigService";
@@ -72,9 +74,10 @@ type Filters = {
   paymentMethod: string;
   clientName: string;
   saleType: string;
+  productNames: string[];
 };
 
-const EMPTY_FILTERS: Filters = { sessionId: "", dateFrom: "", dateTo: "", collectedBy: "", attendedBy: "", paymentMethod: "", clientName: "", saleType: "" };
+const EMPTY_FILTERS: Filters = { sessionId: "", dateFrom: "", dateTo: "", collectedBy: "", attendedBy: "", paymentMethod: "", clientName: "", saleType: "", productNames: [] };
 
 // ---------------------------------------------------------------------------
 // Data
@@ -102,6 +105,10 @@ async function loadSales(tenantId: string, userId: string, isAdmin: boolean, fil
   if (filters.clientName) conditions.push("s.client_name LIKE $" + (params.push("%" + filters.clientName + "%")));
   if (filters.saleType === "salon") conditions.push("s.is_delivery = 0");
   if (filters.saleType === "domicilio") conditions.push("s.is_delivery = 1");
+  if (filters.productNames.length > 0) {
+    const placeholders = filters.productNames.map((name) => "$" + params.push(name)).join(",");
+    conditions.push(`EXISTS (SELECT 1 FROM sale_items si WHERE si.sale_id=s.id AND si.combo_sale_item_id IS NULL AND si.product_name IN (${placeholders}))`);
+  }
 
   const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
   const limit = filters.sessionId ? "" : "LIMIT 500";
@@ -147,6 +154,15 @@ async function loadUsers(tenantId: string, isSuperAdmin: boolean, isDemo: boolea
     [tenantId],
   );
   return rows.map((r) => ({ id: r.id, label: r.display_name || r.username }));
+}
+
+async function loadProductOptions(tenantId: string): Promise<string[]> {
+  const database = await databaseManager.database();
+  const rows = await database.select<{ name: string }[]>(
+    "SELECT DISTINCT name FROM products WHERE tenant_id=$1 ORDER BY name COLLATE NOCASE",
+    [tenantId],
+  );
+  return rows.map((r) => r.name);
 }
 
 async function loadSaleDetail(saleId: string): Promise<SaleDetail> {
@@ -208,6 +224,7 @@ export function HistoryView({ initialInvoice }: { initialInvoice?: string } = {}
   const [loading, setLoading] = useState(true);
   const [cashOptions, setCashOptions] = useState<CashOption[]>([]);
   const [userOptions, setUserOptions] = useState<{ id: string; label: string }[]>([]);
+  const [productOptions, setProductOptions] = useState<string[]>([]);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<Filters>(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -224,9 +241,11 @@ export function HistoryView({ initialInvoice }: { initialInvoice?: string } = {}
     void Promise.all([
       loadCashOptions(tenantId, userId, isAdmin),
       loadUsers(tenantId, isSuperAdmin, isDemo),
-    ]).then(([cash, users]) => {
+      loadProductOptions(tenantId),
+    ]).then(([cash, users, products]) => {
       setCashOptions(cash);
       setUserOptions(users);
+      setProductOptions(products);
     });
   }, []);
 
@@ -266,7 +285,7 @@ export function HistoryView({ initialInvoice }: { initialInvoice?: string } = {}
     return pageSize ? filtered.slice((p - 1) * pageSize, p * pageSize) : filtered;
   }, [filtered, page, pageSize]);
 
-  const hasFilters = Object.values(appliedFilters).some(Boolean);
+  const hasFilters = Object.entries(appliedFilters).some(([k, v]) => k === "productNames" ? (v as string[]).length > 0 : Boolean(v));
 
   function applyFilters() {
     setAppliedFilters({ ...filters });
@@ -294,6 +313,7 @@ export function HistoryView({ initialInvoice }: { initialInvoice?: string } = {}
     appliedFilters.paymentMethod ? `Pago: ${payLabel(appliedFilters.paymentMethod)}` : null,
     appliedFilters.collectedBy ? `Cobrado por: ${userOptions.find((u) => u.id === appliedFilters.collectedBy)?.label ?? ""}` : null,
     appliedFilters.attendedBy ? `Atendido por: ${userOptions.find((u) => u.id === appliedFilters.attendedBy)?.label ?? ""}` : null,
+    appliedFilters.productNames.length > 0 ? `Productos: ${appliedFilters.productNames.join(", ")}` : null,
   ].filter((l): l is string => Boolean(l));
 
   return (
@@ -302,10 +322,7 @@ export function HistoryView({ initialInvoice }: { initialInvoice?: string } = {}
       <Box w="full">
         {/* Toolbar */}
         <Flex gap="3" wrap="wrap" mb="4" align="center">
-          <Box flex="1" minW="240px" position="relative">
-            <Search size={17} color="#6b7280" style={{ position: "absolute", left: 12, top: 11, zIndex: 1 }} />
-            <Input pl="10" placeholder="Buscar por factura, atendido, nota o valor..." value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-          </Box>
+          <SearchInput flex="1" minW="240px" placeholder="Buscar por factura, atendido, nota o valor..." value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
           <Button variant="outline" onClick={() => setFiltersOpen(true)}><Filter size={17} />Filtros</Button>
           {hasFilters ? <Button variant="outline" colorPalette="red" onClick={clearFilters}><X size={16} />Limpiar filtros</Button> : null}
         </Flex>
@@ -385,6 +402,7 @@ export function HistoryView({ initialInvoice }: { initialInvoice?: string } = {}
           filters={filters}
           cashOptions={cashOptions}
           userOptions={userOptions}
+          productOptions={productOptions}
           isAdmin={true}
           onChange={setFilters}
           onApply={applyFilters}
@@ -1502,16 +1520,29 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 // ---------------------------------------------------------------------------
 // FiltersModal
 // ---------------------------------------------------------------------------
-function FiltersModal({ filters, cashOptions, userOptions, isAdmin, onChange, onApply, onClose }: {
+function FiltersModal({ filters, cashOptions, userOptions, productOptions, isAdmin, onChange, onApply, onClose }: {
   filters: Filters;
   cashOptions: CashOption[];
   userOptions: { id: string; label: string }[];
+  productOptions: string[];
   isAdmin: boolean;
   onChange: (f: Filters) => void;
   onApply: () => void;
   onClose: () => void;
 }) {
   const set = (key: keyof Filters) => (value: string) => onChange({ ...filters, [key]: value });
+  const [productSearch, setProductSearch] = useState("");
+  const [productOpen, setProductOpen] = useState(filters.productNames.length > 0);
+
+  const filteredProducts = useMemo(() => {
+    const q = normalize(productSearch.trim());
+    return q ? productOptions.filter((p) => normalize(p).includes(q)) : productOptions;
+  }, [productOptions, productSearch]);
+
+  function toggleProduct(name: string) {
+    const current = filters.productNames;
+    onChange({ ...filters, productNames: current.includes(name) ? current.filter((n) => n !== name) : [...current, name] });
+  }
 
   return (
     <Flex position="fixed" inset="0" zIndex="modal" bg="blackAlpha.500" align="center" justify="center" p="4">
@@ -1571,6 +1602,64 @@ function FiltersModal({ filters, cashOptions, userOptions, isAdmin, onChange, on
                 </Box>
               </>
             ) : null}
+
+            {/* Filtro por productos - collapse */}
+            <Box gridColumn="1 / -1" borderWidth="1px" borderColor={productOpen ? "purple.200" : "gray.200"} borderRadius="md" overflow="hidden">
+              <Flex
+                px="4" py="3" align="center" justify="space-between" cursor="pointer"
+                bg={productOpen ? "purple.50" : "white"}
+                onClick={() => setProductOpen((v) => !v)}
+              >
+                <Flex align="center" gap="2">
+                  <Text fontSize="sm" fontWeight="semibold" color={productOpen ? "purple.700" : "gray.700"}>
+                    Productos
+                  </Text>
+                  {filters.productNames.length > 0 && (
+                    <Badge colorPalette="purple" size="sm">{filters.productNames.length}</Badge>
+                  )}
+                </Flex>
+                <Text fontSize="xs" color="gray.400">{productOpen ? "▲" : "▼"}</Text>
+              </Flex>
+
+              {productOpen && (
+                <Box px="4" pb="4" pt="3" borderTopWidth="1px" borderColor="gray.100">
+                  <SearchInput size="sm" placeholder="Buscar producto..." value={productSearch} onChange={setProductSearch} />
+
+                  {filters.productNames.length > 0 && (
+                    <Flex mt="3" gap="2" wrap="wrap">
+                      {filters.productNames.map((name) => (
+                        <Badge key={name} colorPalette="purple" cursor="pointer" onClick={() => toggleProduct(name)}>
+                          {name} <Text as="span" ml="1">×</Text>
+                        </Badge>
+                      ))}
+                    </Flex>
+                  )}
+
+                  <Box mt="3" maxH="200px" overflowY="auto" borderWidth="1px" borderColor="gray.100" borderRadius="md">
+                    {filteredProducts.length === 0 ? (
+                      <Text py="4" textAlign="center" fontSize="sm" color="gray.400">Sin resultados</Text>
+                    ) : filteredProducts.map((name) => (
+                      <Flex
+                        key={name}
+                        px="3" py="2" align="center" justify="space-between" cursor="pointer"
+                        bg={filters.productNames.includes(name) ? "purple.50" : "white"}
+                        _hover={{ bg: filters.productNames.includes(name) ? "purple.50" : "gray.50" }}
+                        onClick={() => toggleProduct(name)}
+                      >
+                        <Text fontSize="sm">{name}</Text>
+                        {filters.productNames.includes(name) && <Badge colorPalette="purple" size="sm">✓</Badge>}
+                      </Flex>
+                    ))}
+                  </Box>
+
+                  {filters.productNames.length > 0 && (
+                    <Button size="xs" variant="ghost" colorPalette="red" mt="3" onClick={() => onChange({ ...filters, productNames: [] })}>
+                      Limpiar seleccion
+                    </Button>
+                  )}
+                </Box>
+              )}
+            </Box>
           </Grid>
         </Box>
 

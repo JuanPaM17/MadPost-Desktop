@@ -1,9 +1,11 @@
 import { Badge, Box, Button, Checkbox, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
 import { Check, Pencil, Plus, Shield, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { sessionContext } from "../../core/session/SessionContext";
 import { notify } from "../../components/ui/AppToaster";
 import { MODULE_LABELS, MODULE_ORDER, PERMISSION_DEFS, type PermissionCode } from "./permissions";
+import { SearchInput } from "../../components/ui/SearchInput";
+import { normalize } from "../pos/ProductCatalog";
 import { rolesService, type Role } from "./RolesService";
 
 export function RolesView() {
@@ -14,6 +16,15 @@ export function RolesView() {
   const [editor, setEditor] = useState<{ role: Role | null; name: string } | null>(null);
   const [deleting, setDeleting] = useState<Role | null>(null);
   const [blockedUsers, setBlockedUsers] = useState<{ username: string; display_name: string | null }[] | null>(null);
+  const [permSearch, setPermSearch] = useState("");
+  const filteredModules = useMemo(() => {
+    const q = normalize(permSearch.trim());
+    if (!q) return MODULE_ORDER;
+    return MODULE_ORDER.filter((module) =>
+      normalize(MODULE_LABELS[module] ?? "").includes(q) ||
+      PERMISSION_DEFS.some((p) => p.module === module && normalize(p.label).includes(q))
+    );
+  }, [permSearch]);
   const tenantId = sessionContext.current()?.tenantId ?? "";
   const isSuperAdmin = sessionContext.current()?.user.role === "SUPERADMIN";
 
@@ -31,6 +42,7 @@ export function RolesView() {
   useEffect(() => { void loadRoles(); }, [loadRoles]);
 
   useEffect(() => {
+    setPermSearch("");
     if (!selected) { setPermissions([]); return; }
     rolesService.getPermissions(selected.id).then(setPermissions).catch(() => notify.error("No fue posible cargar los permisos."));
   }, [selected]);
@@ -165,9 +177,12 @@ export function RolesView() {
                 </Button>
               </Flex>
 
+              <Box mb="5"><SearchInput placeholder="Buscar permiso o modulo..." value={permSearch} onChange={setPermSearch} /></Box>
+
               <Stack gap="5">
-                {MODULE_ORDER.map((module) => {
-                  const defs = PERMISSION_DEFS.filter((p) => p.module === module);
+                {filteredModules.map((module) => {
+                  const q = normalize(permSearch.trim());
+                  const defs = PERMISSION_DEFS.filter((p) => p.module === module && (!q || normalize(p.label).includes(q) || normalize(MODULE_LABELS[module] ?? "").includes(q)));
                   if (!defs.length) return null;
                   return (
                     <Box key={module} bg="white" borderWidth="1px" borderColor="gray.200" borderRadius="md" p="5">

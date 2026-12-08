@@ -1,0 +1,54 @@
+import { Box, Input } from "@chakra-ui/react";
+import { X, Search } from "lucide-react";
+
+interface SearchInputProps {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  size?: "sm" | "md" | "lg";
+  flex?: string | number;
+  minW?: string | Record<string, string>;
+  maxW?: string | Record<string, string>;
+  w?: string | Record<string, string>;
+}
+
+export function SearchInput({ value, onChange, placeholder, size = "md", flex, minW, maxW, w }: SearchInputProps) {
+  const iconTop = size === "sm" ? 9 : 11;
+
+  return (
+    <Box position="relative" flex={flex} minW={minW} maxW={maxW} w={w}>
+      <Search size={size === "sm" ? 15 : 17} color="#6b7280" style={{ position: "absolute", left: 12, top: iconTop, zIndex: 1 }} />
+      <Input
+        pl="10"
+        pr={value ? "8" : "3"}
+        size={size}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Escape") onChange(""); }}
+      />
+      {value ? (
+        <Box
+          as="button"
+          type="button"
+          position="absolute"
+          right="6px"
+          top="50%"
+          transform="translateY(-50%)"
+          display="flex"
+          alignItems="center"
+          justifyContent="center"
+          w="22px"
+          h="22px"
+          borderRadius="sm"
+          color="red.400"
+          _hover={{ bg: "red.50", color: "red.600" }}
+          onClick={() => onChange("")}
+          aria-label="Limpiar busqueda"
+        >
+          <X size={14} />
+        </Box>
+      ) : null}
+    </Box>
+  );
+}

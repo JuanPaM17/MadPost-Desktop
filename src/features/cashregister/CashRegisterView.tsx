@@ -21,15 +21,15 @@ import {
   Filter,
   Pencil,
   Plus,
-  Search,
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { jsPDF } from "jspdf";
 import { sessionContext } from "../../core/session/SessionContext";
 import { PaginationControls } from "../../components/ui/PaginationControls";
+import { SearchInput } from "../../components/ui/SearchInput";
 import { ScrollableSelect } from "../../components/ui/ScrollableSelect";
 import { notify } from "../../components/ui/AppToaster";
 import { businessConfigService } from "../config/BusinessConfigService";
@@ -253,10 +253,7 @@ export function CashRegisterView() {
         />
       ) : null}
       <Flex mt="8" mb="4" gap="3" align="center" wrap="wrap">
-        <Box flex="1" minW="240px" position="relative">
-          <Search size={17} color="#6b7280" style={{ position: "absolute", left: 12, top: 11, zIndex: 1 }} />
-          <Input pl="10" placeholder="Buscar por caja, cajero o estado..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
-        </Box>
+        <SearchInput flex="1" minW="240px" placeholder="Buscar por caja, cajero o estado..." value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
         <Button variant="outline" onClick={() => setFiltersOpen(true)}><Filter size={17} />Filtros</Button>
         {Object.values(appliedFilters).some(Boolean) ? (
           <Button variant="outline" colorPalette="red" onClick={() => { setFilters(EMPTY_CASH_FILTERS); setAppliedFilters(EMPTY_CASH_FILTERS); setPage(1); }}><X size={16} />Limpiar filtros</Button>
@@ -755,6 +752,8 @@ function ExpensesPanel({
   const [desc, setDesc] = useState("");
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
+  const descRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (showForm) descRef.current?.focus(); }, [showForm]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDesc, setEditDesc] = useState("");
   const [editAmount, setEditAmount] = useState("");
@@ -842,8 +841,9 @@ function ExpensesPanel({
         ) : null}
       </Flex>
       {showForm ? (
-        <Flex gap="2" mb="3" wrap="wrap">
+        <Flex gap="2" mb="3" wrap="wrap" onKeyDown={(e) => { if (e.key === "Escape") { setShowForm(false); setDesc(""); setAmount(""); } }}>
           <Input
+            ref={descRef}
             flex="1"
             minW="140px"
             placeholder="Descripcion (ej. Hielo)"

@@ -90,9 +90,10 @@ class AuthService {
     return updatedUser;
   }
 
-  async listUsers(tenantId: string) {
+  async listUsers(tenantId: string, includeDemo = false) {
     const database = await databaseManager.database();
-    return database.select<LocalUser[]>("SELECT id,tenant_id,username,password_hash,display_name,role,active FROM users WHERE tenant_id=$1 AND role != 'SUPERADMIN' AND role != 'DEMO' ORDER BY username COLLATE NOCASE", [tenantId]);
+    const demoClause = includeDemo ? "" : " AND role != 'DEMO'";
+    return database.select<LocalUser[]>(`SELECT id,tenant_id,username,password_hash,display_name,role,active FROM users WHERE tenant_id=$1 AND role != 'SUPERADMIN'${demoClause} ORDER BY username COLLATE NOCASE`, [tenantId]);
   }
 
   async updateUser(user: LocalUser, username: string, displayName: string, role: UserRole) {

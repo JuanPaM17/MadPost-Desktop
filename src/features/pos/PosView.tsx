@@ -1,11 +1,12 @@
 import { Badge, Box, Button, Flex, Heading, Input, Spinner, Text } from "@chakra-ui/react";
 import { invoke } from "@tauri-apps/api/core";
-import { CircleAlert, Flame, LockKeyhole, MessageSquare, Minus, Pencil, Plus, Printer, Search, ShoppingCart, Trash2, X } from "lucide-react";
+import { CircleAlert, Flame, LockKeyhole, MessageSquare, Minus, Pencil, Plus, Printer, ShoppingCart, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cashRegisterService, type CashSession } from "../cashregister/CashRegisterService";
 import { businessConfigService, DEV_PRINTER_NAME, printerService, type DeliveryType } from "../config/BusinessConfigService";
 import { notify } from "../../components/ui/AppToaster";
 import { Tip } from "../../components/ui/Tip";
+import { SearchInput } from "../../components/ui/SearchInput";
 import { HelpButton } from "../../components/ui/HelpButton";
 import { posService, type PosAddition, type PosCategory, type PosCombo, type PosProduct, type PosSauce } from "./PosService";
 import { setDevReceiptPreviewCallback } from "./SaleService";
@@ -114,7 +115,7 @@ function PosWorkspace({ cash, active }: { cash: CashSession; active: boolean }) 
   function toggleSauce(key: string, sauceId: string) { setCart((current) => current.map((item) => { if (item.key !== key) return item; const has = item.sauces.includes(sauceId); if (!has && item.sauces.length >= maxSauces) return item; return { ...item, sauces: has ? item.sauces.filter((s) => s !== sauceId) : [...item.sauces, sauceId] }; })); }
   function toggleChildSauce(key: string, productId: string, sauceId: string) { setCart((current) => current.map((item) => item.key !== key ? item : { ...item, children: item.children.map((child) => { if (child.productId !== productId) return child; const has = child.sauces.includes(sauceId); if (!has && child.sauces.length >= maxSauces) return child; return { ...child, sauces: has ? child.sauces.filter((s) => s !== sauceId) : [...child.sauces, sauceId] }; }) })); }
   function updateSkippedSupplies(key: string, skipped: string[], askSupplies: AskSupply[]) { setCart((prev) => prev.map((item) => item.key !== key ? item : { ...item, skippedSupplies: skipped, askSupplies })); }
-  return <Flex h="full" minH="0" align="stretch"><Flex flex="1" minW="0" minH="0" p="10" pr="5" direction="column"><Box mt="4"><CategoryBar categories={categories} selected={selected} hasCombos={hasActiveCombos} onSelect={setSelected} /></Box><Box mt="5" maxW="500px" position="relative"><Search size={18} color="#64748b" style={{ position: "absolute", left: 13, top: 12, zIndex: 1 }} /><Input pl="11" placeholder="Buscar producto..." value={search} onChange={(event) => setSearch(event.target.value)} /></Box><ProductGrid products={productItems} combos={comboItems} loading={loading} onAdd={add} /></Flex><CartPanel cash={cash} active={active} items={cart} additions={additions} sauces={sauces} maxSauces={maxSauces} total={cartTotal} onChangeQuantity={changeQuantity} onAdditionChange={changeAddition} onChildAdditionChange={changeChildAddition} onSauceToggle={toggleSauce} onChildSauceToggle={toggleChildSauce} onNoteChange={updateNote} onOptionChange={changeOption} onChildOptionChange={changeChildOption} onSkippedSuppliesChange={updateSkippedSupplies} onClear={() => setCart([])} /></Flex>;
+  return <Flex h="full" minH="0" align="stretch"><Flex flex="1" minW="0" minH="0" p="10" pr="5" direction="column"><Box mt="4"><CategoryBar categories={categories} selected={selected} hasCombos={hasActiveCombos} onSelect={setSelected} /></Box><Box mt="5" maxW="500px"><SearchInput placeholder="Buscar producto..." value={search} onChange={setSearch} /></Box><ProductGrid products={productItems} combos={comboItems} loading={loading} onAdd={add} /></Flex><CartPanel cash={cash} active={active} items={cart} additions={additions} sauces={sauces} maxSauces={maxSauces} total={cartTotal} onChangeQuantity={changeQuantity} onAdditionChange={changeAddition} onChildAdditionChange={changeChildAddition} onSauceToggle={toggleSauce} onChildSauceToggle={toggleChildSauce} onNoteChange={updateNote} onOptionChange={changeOption} onChildOptionChange={changeChildOption} onSkippedSuppliesChange={updateSkippedSupplies} onClear={() => setCart([])} /></Flex>;
 }
 
 

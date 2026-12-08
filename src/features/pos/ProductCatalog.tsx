@@ -1,7 +1,8 @@
 import { Badge, Box, Button, Flex, Grid, Input, Spinner, Text } from "@chakra-ui/react";
-import { Flame, Minus, Pencil, Plus, Search, ShoppingCart, Trash2, X } from "lucide-react";
+import { Flame, Minus, Pencil, Plus, ShoppingCart, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Tip } from "../../components/ui/Tip";
+import { SearchInput } from "../../components/ui/SearchInput";
 import { businessConfigService } from "../config/BusinessConfigService";
 import { posService, type PosAddition, type PosCategory, type PosCombo, type PosComboItem, type PosProduct, type PosSauce } from "./PosService";
 
@@ -59,7 +60,7 @@ export function itemExtras(item: CartItem, additions: PosAddition[]) {
   return amount(item.additions) + item.children.reduce((total, child) => total + amount(child.additions, child.quantity), 0);
 }
 
-function normalize(str: string) {
+export function normalize(str: string) {
   return str.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
 }
 
@@ -241,9 +242,8 @@ export function AdditionsModal({ name, additions, quantities, onClose, onChange,
           </Flex>
           <Text mt="1" color="gray.500" fontSize="sm">{name}</Text>
           {additions.length > 6 && (
-            <Box mt="3" position="relative">
-              <Search size={16} color="#64748b" style={{ position: "absolute", left: 11, top: 11, zIndex: 1 }} />
-              <Input pl="9" size="sm" placeholder="Buscar adicion..." value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Box mt="3">
+              <SearchInput size="sm" placeholder="Buscar adicion..." value={search} onChange={setSearch} />
             </Box>
           )}
         </Box>
@@ -253,8 +253,8 @@ export function AdditionsModal({ name, additions, quantities, onClose, onChange,
         <Box p="6" pt="4">
           <Flex justify="end" gap="2">
             {onConfirm
-              ? <><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button colorPalette="purple" onClick={onConfirm}>{confirmLabel}</Button></>
-              : <Button variant="outline" onClick={onClose}>Listo</Button>}
+              ? <><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button autoFocus colorPalette="purple" onClick={onConfirm}>{confirmLabel}</Button></>
+              : <Button autoFocus variant="outline" onClick={onClose}>Listo</Button>}
           </Flex>
         </Box>
       </Box>
@@ -296,8 +296,8 @@ export function SaucesModal({ name, sauces, maxSauces, selected, onClose, onTogg
         </Flex>
         <Flex mt="6" justify="end" gap="2">
           {onConfirm
-            ? <><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button colorPalette="green" onClick={onConfirm}>{confirmLabel}</Button></>
-            : <Button variant="outline" onClick={onClose}>Listo</Button>}
+            ? <><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button autoFocus colorPalette="green" onClick={onConfirm}>{confirmLabel}</Button></>
+            : <Button autoFocus variant="outline" onClick={onClose}>Listo</Button>}
         </Flex>
       </Box>
     </Flex>
@@ -330,7 +330,7 @@ export function OptionModal({ name, options, selected, onClose, onConfirm }: {
         </Flex>
         <Flex mt="6" justify="end" gap="2">
           <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button colorPalette="purple" disabled={!picked} onClick={() => picked && onConfirm(picked)}>Continuar</Button>
+          <Button autoFocus colorPalette="purple" disabled={!picked} onClick={() => picked && onConfirm(picked)}>Continuar</Button>
         </Flex>
       </Box>
     </Flex>
@@ -400,7 +400,7 @@ export function SupplyAskModal({ name, supplies, onClose, onConfirm }: {
         </Flex>
         <Flex mt="6" justify="end" gap="2">
           <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button colorPalette="purple" onClick={() => onConfirm(state)}>Listo</Button>
+          <Button autoFocus colorPalette="purple" onClick={() => onConfirm(state)}>Listo</Button>
         </Flex>
       </Box>
     </Flex>
@@ -464,9 +464,8 @@ function ComboChildStepModal({ comboName, child, additions, additionQty, sauces,
             <Box>
               <Text fontSize="sm" fontWeight="semibold" color="gray.700" mb="2">Adiciones</Text>
               {additions.length > 6 && (
-                <Box mb="3" position="relative">
-                  <Search size={16} color="#64748b" style={{ position: "absolute", left: 11, top: 11, zIndex: 1 }} />
-                  <Input pl="9" size="sm" placeholder="Buscar adicion..." value={search} onChange={(e) => setSearch(e.target.value)} />
+                <Box mb="3">
+                  <SearchInput size="sm" placeholder="Buscar adicion..." value={search} onChange={setSearch} />
                 </Box>
               )}
               <AdditionsGrid additions={filteredAdditions} quantities={additionQty} onChange={onChangeAddition} />
@@ -477,7 +476,7 @@ function ComboChildStepModal({ comboName, child, additions, additionQty, sauces,
         <Box p="6" pt="4">
           <Flex justify="end" gap="2">
             <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-            <Button colorPalette="purple" onClick={onConfirm}>{confirmLabel}</Button>
+            <Button autoFocus colorPalette="purple" onClick={onConfirm}>{confirmLabel}</Button>
           </Flex>
         </Box>
       </Box>
@@ -727,9 +726,8 @@ function ProductStepModal({ item, additions, sauces, maxSauces, supplies, initia
             <Box mb="2">
               <Text fontSize="sm" fontWeight="semibold" color="gray.700" mb="2">Adiciones</Text>
               {additions.length > 6 && (
-                <Box mb="3" position="relative">
-                  <Search size={16} color="#64748b" style={{ position: "absolute", left: 11, top: 11, zIndex: 1 }} />
-                  <Input pl="9" size="sm" placeholder="Buscar adicion..." value={search} onChange={(e) => setSearch(e.target.value)} />
+                <Box mb="3">
+                  <SearchInput size="sm" placeholder="Buscar adicion..." value={search} onChange={setSearch} />
                 </Box>
               )}
               <AdditionsGrid additions={filteredAdditions} quantities={additionQty} onChange={(id, delta) => setAdditionQty((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] ?? 0) + delta) }))} />
@@ -740,7 +738,7 @@ function ProductStepModal({ item, additions, sauces, maxSauces, supplies, initia
         <Box p="6" pt="4" flexShrink="0">
           <Flex justify="end" gap="2">
             <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-            <Button colorPalette="purple" disabled={hasOptions && !selectedOption} onClick={handleConfirm}>Agregar</Button>
+            <Button autoFocus colorPalette="purple" disabled={hasOptions && !selectedOption} onClick={handleConfirm}>Agregar</Button>
           </Flex>
         </Box>
       </Box>
@@ -1106,9 +1104,8 @@ export function ProductCatalogPanel({ onConfirm, onCancel }: {
       {/* Izquierda: catálogo */}
       <Flex direction="column" flex="1" minW="0" minH="0" pr="3">
         <CategoryBar categories={categories} selected={selected} hasCombos={hasCombos} onSelect={setSelected} />
-        <Box mt="4" position="relative">
-          <Search size={18} color="#64748b" style={{ position: "absolute", left: 13, top: 12, zIndex: 1 }} />
-          <Input pl="11" placeholder="Buscar producto..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Box mt="4">
+          <SearchInput placeholder="Buscar producto..." value={search} onChange={setSearch} />
         </Box>
         <ProductGrid products={productItems} combos={comboItems} loading={loading} stockMap={stockMap} threshold={threshold} onAdd={startFlow} />
       </Flex>

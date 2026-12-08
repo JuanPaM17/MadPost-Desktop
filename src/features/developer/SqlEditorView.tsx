@@ -13,6 +13,7 @@ export function SqlEditorView() {
   const [filter, setFilter] = useState(""); const [menu, setMenu] = useState<MenuState>(null);
   const [deletingRow, setDeletingRow] = useState<number | null>(null);
   const [lastQueryTable, setLastQueryTable] = useState<string | null>(null);
+  const [lastQueryPlain, setLastQueryPlain] = useState(false);
   const [editingCell, setEditingCell] = useState<{ rowIndex: number; col: string; value: string } | null>(null);
   const [savingCell, setSavingCell] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -43,6 +44,7 @@ export function SqlEditorView() {
         const resultColumns = result.length ? Object.keys(result[0]) : inferColumns(lastRead);
         setColumns(resultColumns); setRows(result);
         setLastQueryTable(extractTableFromSelect(lastRead));
+        setLastQueryPlain(isPlainSelect(lastRead));
         setStatus({ message: `${result.length} fila(s) en ${elapsed(startedAt)}ms`, error: false });
       } else {
         setColumns([]); setRows([]);
@@ -53,7 +55,7 @@ export function SqlEditorView() {
   }
 
   function queryTable(table: string, count = false) { const query = count ? `SELECT COUNT(*) AS total FROM ${quoteIdentifier(table)};` : `SELECT * FROM ${quoteIdentifier(table)} ORDER BY rowid DESC LIMIT 100;`; setSql(query); void runQuery(query); }
-  function clear() { setSql(""); setColumns([]); setRows([]); setStatus(null); setLastQueryTable(null); editorRef.current?.focus(); }
+  function clear() { setSql(""); setColumns([]); setRows([]); setStatus(null); setLastQueryTable(null); setLastQueryPlain(false); editorRef.current?.focus(); }
 
   async function deleteRow(row: ResultRow, rowIndex: number) {
     if (!lastQueryTable) { setStatus({ message: "No se puede eliminar: no se detectó la tabla del SELECT.", error: true }); return; }
@@ -128,9 +130,9 @@ export function SqlEditorView() {
     <Separator orientation="vertical" />
     <Flex flex="1" minW="0" direction="column"><Box flex="0 0 35%" minH="230px" p="5"><Flex justify="space-between" align="center" mb="3"><Heading size="sm">Consulta SQL</Heading><Flex gap="2"><Button size="sm" colorPalette="purple" onClick={() => void runQuery()}><Play size={16} />Ejecutar</Button><Button size="sm" variant="outline" onClick={clear}><Eraser size={16} />Limpiar</Button><Button size="sm" variant="outline" disabled={!columns.length} onClick={() => void copyResults()}><Clipboard size={16} />Copiar resultados</Button></Flex></Flex><Textarea ref={editorRef} h="calc(100% - 38px)" minH="150px" resize="none" wrap="off" fontFamily="Consolas, 'Courier New', monospace" placeholder={"Escribe tu consulta SQL aqui...\nCtrl+Enter para ejecutar"} value={sql} onChange={(event) => setSql(event.target.value)} onKeyDown={(event) => { if (event.ctrlKey && event.key === "Enter") { event.preventDefault(); void runQuery(); } }} /></Box>
       <Separator />
-      <Flex flex="1" minH="0" direction="column" p="5"><Flex minH="24px" mb="2" align="center"><Text fontSize="sm" color={status?.error ? "red.600" : "#10b981"}>{status?.message ?? ""}</Text></Flex><Box flex="1" overflow="auto" borderWidth="1px" borderColor="gray.200">{columns.length ? <Table.Root size="sm" variant="line" minW="max-content"><Table.Header><Table.Row>{columns.map((column) => <Table.ColumnHeader key={column} minW="140px">{column}</Table.ColumnHeader>)}{lastQueryTable ? <Table.ColumnHeader w="52px" /> : null}</Table.Row></Table.Header><Table.Body>{rows.map((row, rowIndex) => <Table.Row key={rowIndex}>{columns.map((column) => {
+      <Flex flex="1" minH="0" direction="column" p="5"><Flex minH="24px" mb="2" align="center"><Text fontSize="sm" color={status?.error ? "red.600" : "#10b981"}>{status?.message ?? ""}</Text></Flex><Box flex="1" overflow="auto" borderWidth="1px" borderColor="gray.200">{columns.length ? <Table.Root size="sm" variant="line" minW="max-content"><Table.Header><Table.Row>{columns.map((column) => <Table.ColumnHeader key={column} minW="140px">{column}</Table.ColumnHeader>)}{lastQueryTable && lastQueryPlain ? <Table.ColumnHeader w="52px" /> : null}</Table.Row></Table.Header><Table.Body>{rows.map((row, rowIndex) => <Table.Row key={rowIndex}>{columns.map((column) => {
                       const isEditing = editingCell?.rowIndex === rowIndex && editingCell.col === column;
-                      return <Table.Cell key={column} minW="140px" onContextMenu={(event) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, row, cell: row[column] }); }} onDoubleClick={() => startEdit(rowIndex, column, row[column])} title={lastQueryTable ? "Doble click para editar" : undefined} style={{ cursor: lastQueryTable ? "text" : undefined }}>
+                      return <Table.Cell key={column} minW="140px" onContextMenu={(event) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, row, cell: row[column] }); }} onDoubleClick={() => lastQueryTable && lastQueryPlain && startEdit(rowIndex, column, row[column])} title={lastQueryTable && lastQueryPlain ? "Doble click para editar" : undefined} style={{ cursor: lastQueryTable && lastQueryPlain ? "text" : undefined }}>
                         {isEditing
                           ? <Input autoFocus size="xs" value={editingCell.value} disabled={savingCell}
                               onChange={(e) => setEditingCell((prev) => prev ? { ...prev, value: e.target.value } : prev)}
@@ -138,7 +140,7 @@ export function SqlEditorView() {
                               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void commitEdit(); } if (e.key === "Escape") setEditingCell(null); }} />
                           : formatValue(row[column])}
                       </Table.Cell>;
-                    })}{lastQueryTable ? <Table.Cell w="52px" px="1"><Button size="xs" colorPalette="red" variant="ghost" loading={deletingRow === rowIndex} onClick={() => void deleteRow(row, rowIndex)} title="Eliminar fila"><Trash2 size={14} /></Button></Table.Cell> : null}</Table.Row>)}</Table.Body></Table.Root> : <Flex h="full" minH="200px" align="center" justify="center"><Text color="gray.500">Sin resultados</Text></Flex>}</Box></Flex>
+                    })}{lastQueryTable && lastQueryPlain ? <Table.Cell w="52px" px="1"><Button size="xs" colorPalette="red" variant="ghost" loading={deletingRow === rowIndex} onClick={() => void deleteRow(row, rowIndex)} title="Eliminar fila"><Trash2 size={14} /></Button></Table.Cell> : null}</Table.Row>)}</Table.Body></Table.Root> : <Flex h="full" minH="200px" align="center" justify="center"><Text color="gray.500">Sin resultados</Text></Flex>}</Box></Flex>
     </Flex>
     {menu?.table ? <ContextMenu x={menu.x} y={menu.y}><Button variant="ghost" justifyContent="start" onClick={() => queryTable(menu.table!)}><Search size={16} />Consultar tabla</Button><Button variant="ghost" justifyContent="start" onClick={() => queryTable(menu.table!, true)}><Search size={16} />Contar filas</Button></ContextMenu> : null}
     {menu?.row ? <ContextMenu x={menu.x} y={menu.y}><Button variant="ghost" justifyContent="start" onClick={() => void copyText(formatValue(menu.cell))}><Clipboard size={16} />Copiar celda</Button><Button variant="ghost" justifyContent="start" onClick={() => void copyText(columns.map((column) => formatValue(menu.row![column])).join("\t"))}><Clipboard size={16} />Copiar fila</Button></ContextMenu> : null}
@@ -153,3 +155,4 @@ function formatValue(value: unknown) { return value === null || value === undefi
 function inferColumns(sql: string) { const aliases = /select\s+(.+?)\s+from/i.exec(sql)?.[1]; return aliases ? aliases.split(",").map((part) => part.trim().split(/\s+as\s+/i).at(-1) ?? part.trim()) : []; }
 async function copyText(value: string) { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(value); return; } const textarea = document.createElement("textarea"); textarea.value = value; document.body.append(textarea); textarea.select(); document.execCommand("copy"); textarea.remove(); }
 function extractTableFromSelect(sql: string): string | null { const match = /\bFROM\s+["']?(\w+)["']?/i.exec(sql); return match ? match[1] : null; }
+function isPlainSelect(sql: string): boolean { return !/\b(COUNT|SUM|AVG|MAX|MIN|GROUP\s+BY|DISTINCT|HAVING)\b/i.test(sql) && !/JOIN\b/i.test(sql); }

@@ -3336,13 +3336,14 @@ function ClientSection({ label, total, colorPalette, defaultOpen, children }: {
 function groupKey(item: TableOrderItem, allItems: TableOrderItem[]): string {
   const addKey = [...item.additions].map((a) => a.name).sort().join(",");
   const sauceKey = [...item.sauces].map((s) => s.name).sort().join(",");
-  const children = allItems.filter((c) => c.combo_table_order_item_id === item.id);
+  const skipKey = (() => { try { return item.skipped_supplies ? (JSON.parse(item.skipped_supplies) as string[]).sort().join(",") : ""; } catch { return ""; } })();
+  const children = allItems.filter((c) => c.combo_table_order_item_id === item.id).sort((a, b) => (a.product_id ?? "").localeCompare(b.product_id ?? ""));
   const childKey = children.map((child) => {
     const ca = [...child.additions].map((a) => a.name).sort().join(",");
     const cs = [...child.sauces].map((s) => s.name).sort().join(",");
     return `${child.product_id ?? ""}:${child.selected_option ?? ""}:${ca}:${cs}`;
   }).join(";");
-  return `${item.product_id ?? item.product_name}|${item.selected_option ?? ""}|${addKey}|${sauceKey}|${childKey}`;
+  return `${item.product_id ?? item.product_name}|${item.selected_option ?? ""}|${addKey}|${sauceKey}|${skipKey}|${childKey}`;
 }
 
 function OrderItemList({ items, allItems, onItemsChange, tableName, tableId }: { items: TableOrderItem[]; allItems: TableOrderItem[]; onItemsChange?: () => void; tableName?: string; tableId?: string }) {
