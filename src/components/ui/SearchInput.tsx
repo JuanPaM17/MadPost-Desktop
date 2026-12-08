@@ -28,26 +28,16 @@ export function SearchInput({ value, onChange, placeholder, size = "md", flex, m
         onKeyDown={(e) => { if (e.key === "Escape") onChange(""); }}
       />
       {value ? (
-        <Box
-          as="button"
+        <button
           type="button"
-          position="absolute"
-          right="6px"
-          top="50%"
-          transform="translateY(-50%)"
-          display="flex"
-          alignItems="center"
-          justifyContent="center"
-          w="22px"
-          h="22px"
-          borderRadius="sm"
-          color="red.400"
-          _hover={{ bg: "red.50", color: "red.600" }}
           onClick={() => onChange("")}
           aria-label="Limpiar busqueda"
+          style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: 4, border: "none", background: "transparent", cursor: "pointer", color: "#f87171", padding: 0 }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#fef2f2"; (e.currentTarget as HTMLButtonElement).style.color = "#dc2626"; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "transparent"; (e.currentTarget as HTMLButtonElement).style.color = "#f87171"; }}
         >
           <X size={14} />
-        </Box>
+        </button>
       ) : null}
     </Box>
   );
