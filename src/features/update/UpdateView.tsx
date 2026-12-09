@@ -2,7 +2,7 @@ import { Badge, Box, Button, Flex, Heading, Spinner, Stack, Text } from "@chakra
 import { ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Download, RefreshCw, ScrollText, WifiOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { APP_VERSION, type ReleaseEntry, getLocalBuildId, updateService } from "./UpdateService";
-import { tauriUpdaterService, type UpdateV2Info } from "./TauriUpdaterService";
+import { tauriUpdaterService, compareVersions, type UpdateV2Info } from "./TauriUpdaterService";
 import { backupService } from "../backup/BackupService";
 import { sessionContext } from "../../core/session/SessionContext";
 import { licenseService } from "../license/LicenseService";
@@ -76,10 +76,26 @@ export function UpdateView() {
       const localBuildId = await getLocalBuildId();
       addCheckLog(`Version instalada: v${APP_VERSION}${localBuildId ? ` (build: ${localBuildId})` : ""}`);
       const prereleaseAccess = await licenseService.hasPrereleaseAccess();
-      const channel = prereleaseAccess ? "beta" : "stable";
-      addCheckLog(`Canal de actualizaciones: ${channel}`);
+      addCheckLog(`Canal de actualizaciones: ${prereleaseAccess ? "stable + beta" : "stable"}`);
       addCheckLog("Consultando servidor de actualizaciones...");
-      const result = await tauriUpdaterService.checkV2(channel);
+
+      const stableResult = await tauriUpdaterService.checkV2("stable");
+      let result = stableResult;
+
+      if (prereleaseAccess) {
+        let betaResult: UpdateV2Info | null = null;
+        try {
+          betaResult = await tauriUpdaterService.checkV2("beta");
+        } catch {
+          // beta-latest no disponible, usar solo stable
+        }
+        if (betaResult?.available && betaResult.version) {
+          const betaHigher = !stableResult.available || !stableResult.version ||
+            compareVersions(betaResult.version, stableResult.version) > 0;
+          if (betaHigher) result = betaResult;
+        }
+      }
+
       if (result.available && result.version) {
         const isSameVersion = result.version === APP_VERSION;
         if (isSameVersion) {

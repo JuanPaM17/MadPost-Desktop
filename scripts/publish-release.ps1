@@ -472,20 +472,26 @@ if ($UpdateOnly) {
     }
 } else {
     Write-Step "Creando GitHub Release v$Version"
-    $releaseArgs = @(
-        "release", "create", "v$Version",
-        "--repo", $Repo,
-        "--title", "v$Version",
-        "--notes", $Notes
-    )
-    if ($Channel -eq "beta") { $releaseArgs += "--prerelease" }
+    $tmpNotes = [System.IO.Path]::GetTempFileName()
+    try {
+        [System.IO.File]::WriteAllText($tmpNotes, $Notes, [System.Text.Encoding]::UTF8)
+        $releaseArgs = @(
+            "release", "create", "v$Version",
+            "--repo", $Repo,
+            "--title", "v$Version",
+            "--notes-file", $tmpNotes
+        )
+        if ($Channel -eq "beta") { $releaseArgs += "--prerelease" }
 
-    $ErrorActionPreference = "Continue"
-    gh @releaseArgs
-    $createEc = $LASTEXITCODE
-    $ErrorActionPreference = "Stop"
-    if ($createEc -ne 0) { Write-Fail "gh release create fallo. El release NO se creo." }
-    Write-Ok "Release v$Version creado"
+        $ErrorActionPreference = "Continue"
+        gh @releaseArgs
+        $createEc = $LASTEXITCODE
+        $ErrorActionPreference = "Stop"
+        if ($createEc -ne 0) { Write-Fail "gh release create fallo. El release NO se creo." }
+        Write-Ok "Release v$Version creado"
+    } finally {
+        Remove-Item $tmpNotes -ErrorAction SilentlyContinue
+    }
 }
 
 # Subir .exe (renombrado con punto para consistencia con releases anteriores)

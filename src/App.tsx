@@ -14,7 +14,7 @@ import { MainView } from "./features/main/MainView";
 import { postLoginCoordinator } from "./features/runtime/PostLoginCoordinator";
 import { configService } from "./features/setup/ConfigService";
 import { rolesService } from "./features/roles/RolesService";
-import { tauriUpdaterService, type UpdateV2Info } from "./features/update/TauriUpdaterService";
+import { tauriUpdaterService, compareVersions, type UpdateV2Info } from "./features/update/TauriUpdaterService";
 import { UpdateStepsModal, makeInitialSteps, type InstallStep } from "./features/update/UpdateStepsModal";
 import { backupService } from "./features/backup/BackupService";
 import { sessionContext } from "./core/session/SessionContext";
@@ -100,8 +100,20 @@ function App() {
     try {
       const { licenseService } = await import("./features/license/LicenseService");
       const prereleaseAccess = await licenseService.hasPrereleaseAccess();
-      const channel = prereleaseAccess ? "beta" : "stable";
-      const result = await tauriUpdaterService.checkV2(channel);
+      const stableResult = await tauriUpdaterService.checkV2("stable");
+      let result = stableResult;
+      if (prereleaseAccess) {
+        try {
+          const betaResult = await tauriUpdaterService.checkV2("beta");
+          if (betaResult.available && betaResult.version) {
+            const betaHigher = !stableResult.available || !stableResult.version ||
+              compareVersions(betaResult.version, stableResult.version) > 0;
+            if (betaHigher) result = betaResult;
+          }
+        } catch {
+          // beta-latest no disponible, usar solo stable
+        }
+      }
       if (result.available) setPendingUpdate(result);
     } catch {
       // silencioso -- no interrumpir el flujo de login por un fallo de actualizacion
