@@ -94,6 +94,10 @@ export function UpdateView() {
             compareVersions(betaResult.version, stableResult.version) > 0;
           if (betaHigher) result = betaResult;
         }
+        // checkV2("beta") sobrescribe checkedChannel; restaurar al canal del resultado ganador
+        if (result !== betaResult) {
+          tauriUpdaterService.setChannel("stable");
+        }
       }
 
       if (result.available && result.version) {

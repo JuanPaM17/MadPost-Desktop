@@ -66,6 +66,10 @@ class TauriUpdaterService {
     await relaunch();
   }
 
+  setChannel(channel: InstallChannel): void {
+    this.checkedChannel = channel;
+  }
+
   clearPending(): void {
     this.checkedChannel = null;
   }
