@@ -393,7 +393,6 @@ if (-not $SkipBuild) {
         }
     }
 } else {
-    $BuildId = ""
     Write-Step "SkipBuild: verificando artefacto existente"
     if (-not (Test-Path $exePath)) {
         Write-Fail "No encontrado: $exePath`nCompila primero con 'npm run tauri build' o quita -SkipBuild."
@@ -406,6 +405,26 @@ if (-not $SkipBuild) {
         Write-Warn "El artefacto $localExeName tiene $([math]::Round($ageHours))h de antiguedad."
         $confirm = Read-Host "    Continuar igualmente? (s/N)"
         if ($confirm -notmatch '^[sS]$') { Write-Fail "Publicacion cancelada por el operador." }
+    }
+
+    # Reutilizar el build_id ya publicado para no generar falsa deteccion de actualizacion.
+    # Si el binario no cambio, el build_id debe quedar igual al que ya tienen los usuarios instalado.
+    $BuildId = ""
+    try {
+        $rawManifest = git show "origin/releases-manifest:$manifestFileName" 2>$null
+        if ($rawManifest) {
+            $existingManifest = $rawManifest | ConvertFrom-Json
+            if ($existingManifest.build_id) {
+                $BuildId = $existingManifest.build_id
+                Write-Ok "SkipBuild: reutilizando build_id del manifiesto publicado: $BuildId"
+            } else {
+                Write-Warn "SkipBuild: el manifiesto publicado no tiene build_id; el nuevo tampoco lo tendra."
+            }
+        } else {
+            Write-Warn "SkipBuild: no se pudo leer $manifestFileName de origin/releases-manifest; build_id omitido."
+        }
+    } catch {
+        Write-Warn "SkipBuild: error leyendo manifiesto publicado ($_); build_id omitido."
     }
 }
 
