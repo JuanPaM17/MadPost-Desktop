@@ -188,6 +188,33 @@ export async function exportUsuarios(): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------
+// Plantilla: Catalogo del negocio (sin datos)
+// ---------------------------------------------------------------------------
+export async function downloadPlantillaCatalogo(): Promise<boolean> {
+  const sheets: { name: string; headers: string[] }[] = [
+    { name: "Categorias",        headers: ["Nombre", "Muestra_Adiciones", "Muestra_Salsas"] },
+    { name: "Productos",         headers: ["Nombre", "Categoria", "Precio", "Stock Directo", "Activo", "Descripcion"] },
+    { name: "Adiciones",         headers: ["Nombre", "Precio", "Stock Directo", "Activo"] },
+    { name: "Insumos",           headers: ["Nombre", "Unidad", "Stock_Actual", "Umbral_Alerta"] },
+    { name: "Insumos_Productos", headers: ["Producto", "Insumo", "Cantidad_Por_Venta"] },
+    { name: "Salsas",            headers: ["Nombre", "Activo"] },
+    { name: "Opciones_Productos",headers: ["Producto", "Opcion", "Orden"] },
+    { name: "Combos",            headers: ["Nombre", "Precio", "Activo"] },
+    { name: "Combos_Items",      headers: ["Combo", "Producto", "Cantidad"] },
+    { name: "Tipos_Domicilio",   headers: ["Nombre", "Precio"] },
+    { name: "Descuentos",        headers: ["Producto", "Tipo", "Valor", "Activo", "Fecha_Inicio", "Fecha_Fin"] },
+    { name: "Mesas",             headers: ["Nombre", "Piso", "Forma", "Ancho", "Alto", "Pos_X", "Pos_Y", "Tipo", "Color", "Activo"] },
+  ];
+
+  const emptyRows = sheets.map(({ name, headers }) => ({
+    name,
+    rows: [Object.fromEntries(headers.map((h) => [h, ""])) as Record<string, string>],
+  }));
+
+  return excelService.exportWorkbook(`plantilla_catalogo_${todayStr()}`, emptyRows);
+}
+
+// ---------------------------------------------------------------------------
 // Import: Productos y Adiciones
 // ---------------------------------------------------------------------------
 export type ImportResult = { created: number; updated: number; errors: string[] };
@@ -215,6 +242,12 @@ export async function importProductos(): Promise<ImportResult | null> {
     if (!ws) return [];
     return XLSX.utils.sheet_to_json<T>(ws, { defval: null });
   }
+  function normalizeStr(value: unknown): string {
+    if (!value) return "";
+    return value.toString().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  }
+  function isSi(value: unknown): boolean { return normalizeStr(value) === "si"; }
+  function isNo(value: unknown): boolean { return normalizeStr(value) === "no"; }
   function numOrNull(value: unknown): number | null {
     if (value === null || value === undefined || value === "") return null;
     const n = Number(value);
@@ -228,8 +261,8 @@ export async function importProductos(): Promise<ImportResult | null> {
     const name = row.Nombre?.toString().trim();
     if (!name) continue;
     try {
-      const showAdditions = row.Muestra_Adiciones?.toString().toLowerCase() === "si" ? 1 : 0;
-      const showSauces = row.Muestra_Salsas?.toString().toLowerCase() === "si" ? 1 : 0;
+      const showAdditions = isSi(row.Muestra_Adiciones) ? 1 : 0;
+      const showSauces = isSi(row.Muestra_Salsas) ? 1 : 0;
       const existing = await db.select<{ id: string }[]>("SELECT id FROM categories WHERE tenant_id=$1 AND LOWER(name)=LOWER($2)", [tid, name]);
       if (existing[0]) {
         await db.execute("UPDATE categories SET show_additions=$1, show_sauces=$2, updated_at=$3 WHERE id=$4", [showAdditions, showSauces, now, existing[0].id]);
@@ -252,7 +285,7 @@ export async function importProductos(): Promise<ImportResult | null> {
     if (!name) continue;
     try {
       const catId = row.Categoria ? (catIdByName.get(row.Categoria.toString().toLowerCase()) ?? null) : null;
-      const active = row.Activo?.toString().toLowerCase() !== "no" ? 1 : 0;
+      const active = !isNo(row.Activo) ? 1 : 0;
       const stock = numOrNull(row["Stock Directo"]);
       const price = numOrNull(row.Precio) ?? 0;
       const existing = await db.select<{ id: string }[]>("SELECT id FROM products WHERE tenant_id=$1 AND LOWER(name)=LOWER($2)", [tid, name]);
@@ -277,7 +310,7 @@ export async function importProductos(): Promise<ImportResult | null> {
     const name = row.Nombre?.toString().trim();
     if (!name) continue;
     try {
-      const active = row.Activo?.toString().toLowerCase() !== "no" ? 1 : 0;
+      const active = !isNo(row.Activo) ? 1 : 0;
       const stock = numOrNull(row["Stock Directo"]);
       const price = numOrNull(row.Precio) ?? 0;
       const existing = await db.select<{ id: string }[]>("SELECT id FROM additions WHERE tenant_id=$1 AND LOWER(name)=LOWER($2)", [tid, name]);
@@ -343,7 +376,7 @@ export async function importProductos(): Promise<ImportResult | null> {
     const name = row.Nombre?.toString().trim();
     if (!name) continue;
     try {
-      const active = row.Activo?.toString().toLowerCase() !== "no" ? 1 : 0;
+      const active = !isNo(row.Activo) ? 1 : 0;
       const existing = await db.select<{ id: string }[]>("SELECT id FROM sauces WHERE tenant_id=$1 AND LOWER(name)=LOWER($2)", [tid, name]);
       if (existing[0]) {
         await db.execute("UPDATE sauces SET active=$1,updated_at=$2 WHERE id=$3", [active, now, existing[0].id]);
@@ -383,7 +416,7 @@ export async function importProductos(): Promise<ImportResult | null> {
     const name = row.Nombre?.toString().trim();
     if (!name) continue;
     try {
-      const active = row.Activo?.toString().toLowerCase() !== "no" ? 1 : 0;
+      const active = !isNo(row.Activo) ? 1 : 0;
       const existing = await db.select<{ id: string }[]>("SELECT id FROM combos WHERE tenant_id=$1 AND LOWER(name)=LOWER($2)", [tid, name]);
       const comboId = existing[0]?.id ?? crypto.randomUUID();
       if (existing[0]) {
@@ -436,7 +469,7 @@ export async function importProductos(): Promise<ImportResult | null> {
       if (!prodId) { errors.push(`Descuento '${prodName}': producto no encontrado`); continue; }
       const tipo = row["Tipo"]?.toString().toUpperCase() === "FIXED_PRICE" ? "FIXED_PRICE" : "PERCENT";
       const valor = numOrNull(row["Valor"]) ?? 0;
-      const active = row["Activo"]?.toString().toLowerCase() !== "no" ? 1 : 0;
+      const active = !isNo(row["Activo"]) ? 1 : 0;
       const startDate = row["Fecha_Inicio"]?.toString().trim() || null;
       const endDate = row["Fecha_Fin"]?.toString().trim() || null;
       const existing = await db.select<{ id: string }[]>("SELECT id FROM discounts WHERE tenant_id=$1 AND product_id=$2", [tid, prodId]);
@@ -466,7 +499,7 @@ export async function importProductos(): Promise<ImportResult | null> {
       const posY = numOrNull(row["Pos_Y"]) ?? 50;
       const tipo = row["Tipo"]?.toString().toUpperCase() === "WALL" ? "WALL" : "TABLE";
       const color = row["Color"]?.toString().trim() || null;
-      const active = row["Activo"]?.toString().toLowerCase() !== "no" ? 1 : 0;
+      const active = !isNo(row["Activo"]) ? 1 : 0;
       const existing = await db.select<{ id: string }[]>("SELECT id FROM restaurant_tables WHERE tenant_id=$1 AND LOWER(name)=LOWER($2) AND CAST(floor AS INTEGER)=$3", [tid, name, piso]);
       if (existing[0]) {
         await db.execute("UPDATE restaurant_tables SET shape=$1,width=$2,height=$3,pos_x=$4,pos_y=$5,type=$6,color=$7,active=$8,updated_at=$9 WHERE id=$10",

@@ -8,6 +8,7 @@ export function DevDbSelector() {
   const [activeId, setActiveId] = useState("default");
   const [open, setOpen] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  const [showNewInline, setShowNewInline] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -42,25 +43,52 @@ export function DevDbSelector() {
 
   return (
     <Box position="absolute" top="3" left="3" zIndex="10" ref={ref}>
-      {/* Trigger */}
-      <Button
-        size="xs"
-        variant="ghost"
-        color="whiteAlpha.900"
-        _hover={{ bg: "whiteAlpha.200" }}
-        onClick={() => { setOpen((v) => !v); setShowAdd(false); setEditingId(null); }}
-        gap="1.5"
-        px="2"
-      >
-        <Database size={13} />
-        <Text fontSize="xs" maxW="110px" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap">
-          {active?.name ?? "Principal"}
-        </Text>
-        {activeId !== "default" && (
-          <Badge size="xs" colorPalette="yellow" variant="solid" ml="1">DEV</Badge>
-        )}
-        <ChevronDown size={12} />
-      </Button>
+      {/* Trigger row */}
+      <Flex align="center" gap="1">
+        <Button
+          size="xs"
+          variant="ghost"
+          color="whiteAlpha.900"
+          _hover={{ bg: "whiteAlpha.200" }}
+          onClick={() => { setOpen((v) => !v); setShowAdd(false); setShowNewInline(false); setEditingId(null); }}
+          gap="1.5"
+          px="2"
+        >
+          <Database size={13} />
+          <Text fontSize="xs" maxW="110px" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap">
+            {active?.name ?? "Principal"}
+          </Text>
+          {activeId !== "default" && (
+            <Badge size="xs" colorPalette="yellow" variant="solid" ml="1">DEV</Badge>
+          )}
+          <ChevronDown size={12} />
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          color="whiteAlpha.700"
+          _hover={{ bg: "whiteAlpha.200", color: "whiteAlpha.900" }}
+          p="1"
+          minW="0"
+          h="auto"
+          title="Nueva DB vacia"
+          onClick={() => { setShowNewInline((v) => !v); setOpen(false); }}
+        >
+          <Plus size={12} />
+        </Button>
+      </Flex>
+
+      {/* Inline new DB form */}
+      {showNewInline && (
+        <NewEmptyDbForm
+          onAdd={(inst) => {
+            refresh();
+            setShowNewInline(false);
+            void devDbInstanceService.setActive(inst.id);
+          }}
+          onCancel={() => setShowNewInline(false)}
+        />
+      )}
 
       {/* Dropdown */}
       {open && (
@@ -182,6 +210,54 @@ export function DevDbSelector() {
           </Box>
         </Box>
       )}
+    </Box>
+  );
+}
+
+function NewEmptyDbForm({
+  onAdd,
+  onCancel,
+}: {
+  onAdd: (inst: DevDbInstance) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+
+  function submit() {
+    if (!name.trim()) { setError("Nombre requerido."); return; }
+    const inst = devDbInstanceService.addEmptyInstance(name);
+    onAdd(inst);
+  }
+
+  return (
+    <Box
+      mt="1"
+      bg="white"
+      color="gray.800"
+      borderRadius="md"
+      boxShadow="lg"
+      borderWidth="1px"
+      borderColor="gray.200"
+      p="3"
+      minW="210px"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <Stack gap="2">
+        <Input
+          size="xs"
+          placeholder="Nombre de la nueva DB"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoFocus
+          onKeyDown={(e) => { if (e.key === "Enter") submit(); if (e.key === "Escape") onCancel(); }}
+        />
+        {error && <Text fontSize="xs" color="red.500">{error}</Text>}
+        <Flex gap="2">
+          <Button size="xs" colorPalette="purple" disabled={!name.trim()} onClick={submit} flex="1">Crear</Button>
+          <Button size="xs" variant="outline" onClick={onCancel}>Cancelar</Button>
+        </Flex>
+      </Stack>
     </Box>
   );
 }

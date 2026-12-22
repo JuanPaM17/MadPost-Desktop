@@ -1131,10 +1131,10 @@ function AmountDialog({
   onClose: () => void;
   onConfirm: (amount: number) => void;
 }) {
-  const [value, setValue] = useState(String(initial));
+  const [value, setValue] = useState(initial === 0 ? "" : String(initial));
   const [error, setError] = useState("");
   function submit() {
-    const amount = parseMoney(value);
+    const amount = value.trim() === "" ? 0 : parseMoney(value);
     if (amount === null || amount < 0) {
       setError("Ingresa un monto valido.");
       return;

@@ -1,5 +1,6 @@
 import { Badge, Box, Button, Flex, Heading, Input, Separator, Spinner, Stack, Text } from "@chakra-ui/react";
 import { HelpButton } from "../../components/ui/HelpButton";
+import { CashInput } from "../../components/ui/CashInput";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Flame, LayoutGrid, LayoutTemplate, LockKeyhole, MessageSquare, Minus, MoreHorizontal, Pencil, Plus, Printer, Settings2, Trash2, X } from "lucide-react";
 import { AdditionsModal, OptionModal, ProductCatalogPanel, SaucesModal, SupplyAskModal, type AskSupply, type CatalogConfirmResult } from "../pos/ProductCatalog";
@@ -2897,13 +2898,6 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
     if (!splitCashGivenTouched) setSplitCashGiven("");
   }
 
-  function applyBill(bill: number) {
-    if (method === "cash") {
-      setCashGiven((prev) => { const base = cashGivenTouched ? (Number(prev) || 0) : 0; setCashGivenTouched(true); return String(base + bill); });
-    } else {
-      setSplitCashGiven((prev) => { const base = splitCashGivenTouched ? (Number(prev) || 0) : 0; setSplitCashGivenTouched(true); return String(base + bill); });
-    }
-  }
 
   const cashNum = parseMoney(cashGiven) ?? 0;
   const splitInputNum = Math.min(parseMoney(splitCash) ?? 0, total);
@@ -2913,7 +2907,6 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
   const changeCash = method === "cash" ? cashNum - total : splitCashGivenNum - splitCashNum;
   const cashInsufficient = method === "cash" ? cashNum < total : splitCashGivenNum < splitCashNum;
   const splitInvalid = method === "split" && (splitCashNum <= 0 || splitCardNum <= 0);
-  const bills = [10_000, 20_000, 50_000, 100_000];
 
   async function handleConfirm() {
     setSaving(true);
@@ -3083,17 +3076,8 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
           {method === "cash" && (
             <Box mb="5">
               <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-              <Input value={cashGiven} onChange={(e) => { setCashGiven(e.target.value); setCashGivenTouched(true); }} type="text" inputMode="numeric" placeholder="0" />
-              <Flex mt="2" gap="2" flexWrap="wrap">
-                {bills.map((b) => <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>${(b / 1000).toFixed(0)}k</Button>)}
-                <Button size="xs" variant="outline" colorPalette="gray" onClick={() => { setCashGiven(String(total)); setCashGivenTouched(false); }}>Exacto</Button>
-              </Flex>
-              <Flex mt="3" align="center" justify="space-between">
-                <Text fontSize="sm" color="gray.600">Cambio</Text>
-                {cashInsufficient
-                  ? <Text fontSize="sm" fontWeight="semibold" color="red.500">Monto insuficiente</Text>
-                  : <Text fontSize="sm" fontWeight="bold" color="green.600">{fmtMoney(changeCash)}</Text>}
-              </Flex>
+              <CashInput value={cashGiven} onChange={(v) => { setCashGiven(v); setCashGivenTouched(true); }} onClear={() => setCashGivenTouched(false)} exact={total} />
+              {cashInsufficient ? <Text mt="2" fontSize="sm" fontWeight="semibold" color="red.500">Monto insuficiente</Text> : null}
             </Box>
           )}
 
@@ -3120,17 +3104,8 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
               {splitCashNum > 0 && (
                 <Box mt="4">
                   <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-                  <Input value={splitCashGiven} onChange={(e) => { setSplitCashGiven(e.target.value); setSplitCashGivenTouched(true); }} type="text" inputMode="numeric" placeholder="0" />
-                  <Flex mt="2" gap="2" flexWrap="wrap">
-                    {bills.map((b) => <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>${(b / 1000).toFixed(0)}k</Button>)}
-                    <Button size="xs" variant="outline" colorPalette="gray" onClick={() => { setSplitCashGiven(String(splitCashNum)); setSplitCashGivenTouched(false); }}>Exacto</Button>
-                  </Flex>
-                  <Flex mt="3" align="center" justify="space-between">
-                    <Text fontSize="sm" color="gray.600">Cambio efectivo</Text>
-                    {cashInsufficient
-                      ? <Text fontSize="sm" fontWeight="semibold" color="red.500">Monto insuficiente</Text>
-                      : <Text fontSize="sm" fontWeight="bold" color="green.600">{fmtMoney(changeCash)}</Text>}
-                  </Flex>
+                  <CashInput value={splitCashGiven} onChange={(v) => { setSplitCashGiven(v); setSplitCashGivenTouched(true); }} onClear={() => setSplitCashGivenTouched(false)} exact={splitCashNum} />
+                  {cashInsufficient ? <Text mt="2" fontSize="sm" fontWeight="semibold" color="red.500">Monto insuficiente</Text> : null}
                 </Box>
               )}
             </Box>
@@ -3145,6 +3120,12 @@ function TableCheckoutModal({ table, order, cash, clients, targetClientId, allIt
 
         {/* Footer fijo */}
         <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          {method !== "card" && !cashInsufficient && changeCash > 0 ? (
+            <Flex mb="4" align="center" justify="space-between" px="4" py="3" bg="green.50" borderRadius="md" borderWidth="1px" borderColor="green.200">
+              <Text fontWeight="bold" color="green.700" fontSize="md">Cambio a devolver</Text>
+              <Text fontWeight="bold" color="green.700" fontSize="xl">{fmtMoney(changeCash)}</Text>
+            </Flex>
+          ) : null}
           <Flex mb="4" align="center" justify="space-between">
             <Box>
               <Text fontSize="sm" fontWeight="semibold" color="gray.700">Imprimir factura</Text>

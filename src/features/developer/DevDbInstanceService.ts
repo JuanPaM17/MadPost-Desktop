@@ -67,6 +67,16 @@ class DevDbInstanceService {
     return instance;
   }
 
+  addEmptyInstance(name: string): DevDbInstance {
+    const slug = slugify(name) || `db_${Date.now()}`;
+    const filename = `madpost_dev_${slug}.db`;
+    const instance: DevDbInstance = { id: `dev_${slug}_${Date.now()}`, name: name.trim(), filename };
+    const list = this.getAll().filter((i) => i.id !== "default");
+    list.push(instance);
+    localStorage.setItem(LS_INSTANCES, JSON.stringify([DEFAULT_INSTANCE, ...list]));
+    return instance;
+  }
+
   /** Cambia el nombre y opcionalmente reemplaza el archivo de la instancia. */
   async editInstance(id: string, newName: string, fileBytes?: Uint8Array): Promise<void> {
     if (id === "default") return;

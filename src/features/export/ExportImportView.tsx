@@ -5,6 +5,7 @@ import { useState } from "react";
 import { notify } from "../../components/ui/AppToaster";
 import { sessionContext } from "../../core/session/SessionContext";
 import {
+  downloadPlantillaCatalogo,
   exportBackupDb,
   exportCajas,
   exportHistorial,
@@ -143,13 +144,13 @@ export function ExportImportView() {
     }
   }
 
-  function ActionButton({ id, label, icon, onClick, variant = "outline", colorPalette = "gray" }: {
+  function ActionButton({ id, label, icon, onClick, variant = "outline", colorPalette = "gray", fullWidth = false }: {
     id: string; label: string; icon: React.ReactNode;
-    onClick: () => void; variant?: string; colorPalette?: string;
+    onClick: () => void; variant?: string; colorPalette?: string; fullWidth?: boolean;
   }) {
     const loading = busy === id;
     return (
-      <Button variant={variant as "outline"} colorPalette={colorPalette} disabled={!!busy} onClick={onClick} minW="220px">
+      <Button variant={variant as "outline"} colorPalette={colorPalette} disabled={!!busy} onClick={onClick} minW={fullWidth ? undefined : "220px"} w={fullWidth ? "full" : undefined}>
         {loading ? <Spinner size="xs" /> : icon}
         {loading ? "Procesando..." : label}
       </Button>
@@ -222,13 +223,23 @@ export function ExportImportView() {
                 <Text fontSize="xs" color="gray.500" mb="3">
                   Orden de procesamiento: Categorias → Productos → Adiciones → Insumos → Insumos_Productos → Salsas → Opciones_Productos → Combos → Tipos_Domicilio → Descuentos → Mesas.
                 </Text>
-                <ActionButton
-                  id="import-productos"
-                  label="Importar catalogo"
-                  icon={<Upload size={16} />}
-                  colorPalette="purple"
-                  onClick={() => void handleImport("import-productos", importProductos)}
-                />
+                <Flex gap="2" direction="column">
+                  <ActionButton
+                    id="import-productos"
+                    label="Importar catalogo"
+                    icon={<Upload size={16} />}
+                    colorPalette="purple"
+                    fullWidth
+                    onClick={() => void handleImport("import-productos", importProductos)}
+                  />
+                  <ActionButton
+                    id="plantilla-catalogo"
+                    label="Descargar plantilla"
+                    icon={<Download size={16} />}
+                    fullWidth
+                    onClick={() => void handleExport("plantilla-catalogo", downloadPlantillaCatalogo)}
+                  />
+                </Flex>
                 {importResult?.key === "import-productos" && (
                   <ImportResultAlert result={importResult.result} onClose={() => setImportResult(null)} />
                 )}

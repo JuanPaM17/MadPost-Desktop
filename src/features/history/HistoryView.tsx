@@ -10,6 +10,7 @@ import { ScrollableSelect } from "../../components/ui/ScrollableSelect";
 import { Tip } from "../../components/ui/Tip";
 import { businessConfigService, DEV_PRINTER_NAME, printerService } from "../config/BusinessConfigService";
 import { notify } from "../../components/ui/AppToaster";
+import { CashInput } from "../../components/ui/CashInput";
 import { setDevReceiptPreviewCallback } from "../pos/SaleService";
 import { invoke } from "@tauri-apps/api/core";
 import { BaseDirectory, exists } from "@tauri-apps/plugin-fs";
@@ -1277,7 +1278,6 @@ function EditSaleModal({ sale, onClose, onSaved }: {
   type PM = import("../pos/SaleService").SalePaymentMethod;
   const originalMethod = (sale.payment_method === "CARD" ? "CARD" : isSplit(sale.cash_amount, sale.card_amount) ? "SPLIT" : "CASH") as PM;
   const total = sale.total;
-  const BILLS = [10_000, 20_000, 50_000, 100_000];
 
   const [method, setMethod] = useState<PM>(originalMethod);
   // Efectivo (CASH): recibido. Si el original era CASH se precarga, sino se pone el total
@@ -1322,13 +1322,6 @@ function EditSaleModal({ sale, onClose, onSaved }: {
   const cashInsufficient = method === "CASH" ? cashNum < total : (splitCashNum > 0 ? splitCashGivenNum < splitCashNum : false);
   const splitInvalid = method === "SPLIT" && (splitCashNum <= 0 || splitCardNum <= 0);
 
-  function applyBill(bill: number) {
-    if (method === "CASH") {
-      setCashGiven((prev) => { const base = cashGivenTouched ? (Number(prev) || 0) : 0; setCashGivenTouched(true); return String(base + bill); });
-    } else {
-      setSplitCashGiven((prev) => { const base = splitCashGivenTouched ? (Number(prev) || 0) : 0; setSplitCashGivenTouched(true); return String(base + bill); });
-    }
-  }
 
   async function handleSave() {
     setSaving(true);
@@ -1414,25 +1407,8 @@ function EditSaleModal({ sale, onClose, onSaved }: {
           {method === "CASH" ? (
             <Box mb="5">
               <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-              <Input
-                value={cashGiven}
-                onChange={(e) => { setCashGiven(e.target.value); setCashGivenTouched(true); }}
-                type="text" inputMode="numeric" placeholder="0"
-              />
-              <Flex mt="2" gap="2" flexWrap="wrap">
-                {BILLS.map((b) => (
-                  <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>
-                    ${(b / 1000).toFixed(0)}k
-                  </Button>
-                ))}
-                <Button size="xs" variant="outline" colorPalette="gray" onClick={() => { setCashGiven(String(total)); setCashGivenTouched(false); }}>Exacto</Button>
-              </Flex>
-              <Flex mt="3" align="center" justify="space-between">
-                <Text fontSize="sm" color="gray.600">Cambio</Text>
-                {cashInsufficient
-                  ? <Text fontSize="sm" fontWeight="semibold" color="red.500">Monto insuficiente</Text>
-                  : <Text fontSize="sm" fontWeight="bold" color="green.600">{money(Math.max(0, changeCash))}</Text>}
-              </Flex>
+              <CashInput value={cashGiven} onChange={(v) => { setCashGiven(v); setCashGivenTouched(true); }} onClear={() => setCashGivenTouched(false)} exact={total} />
+              {cashInsufficient ? <Text mt="2" fontSize="sm" fontWeight="semibold" color="red.500">Monto insuficiente</Text> : null}
             </Box>
           ) : null}
 
@@ -1459,21 +1435,8 @@ function EditSaleModal({ sale, onClose, onSaved }: {
               {splitCashNum > 0 ? (
                 <Box mt="4">
                   <Text fontSize="sm" color="gray.600" mb="1">Efectivo recibido</Text>
-                  <Input value={splitCashGiven} onChange={(e) => { setSplitCashGiven(e.target.value); setSplitCashGivenTouched(true); }} type="text" inputMode="numeric" placeholder="0" />
-                  <Flex mt="2" gap="2" flexWrap="wrap">
-                    {BILLS.map((b) => (
-                      <Button key={b} size="xs" variant="outline" colorPalette="gray" onClick={() => applyBill(b)}>
-                        ${(b / 1000).toFixed(0)}k
-                      </Button>
-                    ))}
-                    <Button size="xs" variant="outline" colorPalette="gray" onClick={() => { setSplitCashGiven(String(splitCashNum)); setSplitCashGivenTouched(false); }}>Exacto</Button>
-                  </Flex>
-                  <Flex mt="3" align="center" justify="space-between">
-                    <Text fontSize="sm" color="gray.600">Cambio efectivo</Text>
-                    {cashInsufficient
-                      ? <Text fontSize="sm" fontWeight="semibold" color="red.500">Monto insuficiente</Text>
-                      : <Text fontSize="sm" fontWeight="bold" color="green.600">{money(Math.max(0, changeCash))}</Text>}
-                  </Flex>
+                  <CashInput value={splitCashGiven} onChange={(v) => { setSplitCashGiven(v); setSplitCashGivenTouched(true); }} onClear={() => setSplitCashGivenTouched(false)} exact={splitCashNum} />
+                  {cashInsufficient ? <Text mt="2" fontSize="sm" fontWeight="semibold" color="red.500">Monto insuficiente</Text> : null}
                 </Box>
               ) : null}
             </Box>
@@ -1494,6 +1457,12 @@ function EditSaleModal({ sale, onClose, onSaved }: {
 
         {/* footer fijo */}
         <Box px="6" pt="4" pb="5" borderTopWidth="1px" borderColor="gray.100" flexShrink="0">
+          {method !== "CARD" && !cashInsufficient && changeCash > 0 ? (
+            <Flex mb="4" align="center" justify="space-between" px="4" py="3" bg="green.50" borderRadius="md" borderWidth="1px" borderColor="green.200">
+              <Text fontWeight="bold" color="green.700" fontSize="md">Cambio a devolver</Text>
+              <Text fontWeight="bold" color="green.700" fontSize="xl">{money(Math.max(0, changeCash))}</Text>
+            </Flex>
+          ) : null}
           <Button
             w="full" colorPalette="purple" size="lg"
             loading={saving}
