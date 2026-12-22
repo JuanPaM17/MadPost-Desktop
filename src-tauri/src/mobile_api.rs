@@ -20,12 +20,24 @@ const API_PORT: u16 = 8765;
 // Estado en memoria del servidor y mDNS
 // ---------------------------------------------------------------------------
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApiServerState {
+    Disabled,
+    WaitingContext,
+    Starting,
+    Active,
+    Stopping,
+    Error(String),
+}
+
 pub struct MobileRuntimeState {
     api: Mutex<Option<ApiHandle>>,
     mdns: Mutex<Option<MdnsHandle>>,
     clients: Arc<Mutex<HashMap<String, WsClientInfo>>>,
     jwt_secret: Mutex<Option<String>>,
     broadcast_tx: broadcast::Sender<String>,
+    pub server_state: Mutex<ApiServerState>,
 }
 
 impl Default for MobileRuntimeState {
@@ -37,6 +49,7 @@ impl Default for MobileRuntimeState {
             clients: Arc::new(Mutex::new(HashMap::new())),
             jwt_secret: Mutex::new(None),
             broadcast_tx,
+            server_state: Mutex::new(ApiServerState::Disabled),
         }
     }
 }
@@ -53,6 +66,7 @@ pub struct MobileApiStatus {
     pub port: u16,
     pub local_ip: Option<String>,
     pub clients: Vec<WsClientInfo>,
+    pub state: ApiServerState,
 }
 
 #[derive(Deserialize)]
@@ -77,10 +91,15 @@ pub fn start_api(state: &MobileRuntimeState, tenant_id: String, tenant_name: Str
         return NativeResult { active: true, message: format!("MadPost API already listening on 0.0.0.0:{API_PORT}") };
     }
 
+    if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Starting; }
+
     let jwt_secret = {
         let mut guard = match state.jwt_secret.lock() {
             Ok(v) => v,
-            Err(_) => return NativeResult { active: false, message: "JWT secret lock unavailable".to_string() },
+            Err(_) => {
+                if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Error("JWT secret lock unavailable".to_string()); }
+                return NativeResult { active: false, message: "JWT secret lock unavailable".to_string() };
+            }
         };
         if guard.is_none() {
             let bytes: Vec<u8> = (0..32).map(|_| rand_byte()).collect();
@@ -91,14 +110,21 @@ pub fn start_api(state: &MobileRuntimeState, tenant_id: String, tenant_name: Str
 
     let db_path = match std::env::var("APPDATA") {
         Ok(appdata) => format!("{}\\com.madpost.desktop\\madpost.db", appdata),
-        Err(_) => return NativeResult { active: false, message: "APPDATA not available".to_string() },
+        Err(_) => {
+            if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Error("APPDATA not available".to_string()); }
+            return NativeResult { active: false, message: "APPDATA not available".to_string() };
+        }
     };
 
     let listener = match TcpListener::bind(("0.0.0.0", API_PORT)) {
         Ok(l) => l,
-        Err(e) => return NativeResult { active: false, message: format!("MadPost API not started on port {API_PORT}: {e}") },
+        Err(e) => {
+            if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Error(format!("Port {API_PORT} unavailable: {e}")); }
+            return NativeResult { active: false, message: format!("MadPost API not started on port {API_PORT}: {e}") };
+        }
     };
     if let Err(e) = listener.set_nonblocking(true) {
+        if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Error(format!("Socket setup failed: {e}")); }
         return NativeResult { active: false, message: format!("MadPost API socket setup failed: {e}") };
     }
 
@@ -130,10 +156,27 @@ pub fn start_api(state: &MobileRuntimeState, tenant_id: String, tenant_name: Str
     });
 
     *api = Some(ApiHandle { shutdown });
+    if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Active; }
     NativeResult { active: true, message: format!("MadPost API listening on http://0.0.0.0:{API_PORT}/") }
 }
 
 pub fn stop_api(state: &MobileRuntimeState) -> NativeResult {
+    if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Stopping; }
+    let result = stop_api_internal(state);
+    if let Ok(mut s) = state.server_state.lock() {
+        *s = if result.active { ApiServerState::Active } else { ApiServerState::Disabled };
+    }
+    result
+}
+
+/// Detiene el servidor al cerrar la aplicacion. Llama stop_api y unpublish_mdns.
+/// Debe invocarse desde el handler de cierre de la app (RunEvent::Exit / on_window_event).
+pub fn stop_api_on_exit(state: &MobileRuntimeState) {
+    stop_api_internal(state);
+    unpublish_mdns_internal(state);
+}
+
+fn stop_api_internal(state: &MobileRuntimeState) -> NativeResult {
     let mut api = match state.api.lock() {
         Ok(v) => v,
         Err(_) => return NativeResult { active: false, message: "API state lock unavailable".to_string() },
@@ -158,12 +201,20 @@ pub fn api_status(state: &MobileRuntimeState) -> MobileApiStatus {
     // Si el handle existe pero TCP falla -> el server cayo, limpiar para poder reiniciar
     if handle_exists && !tcp_ok {
         if let Ok(mut api) = state.api.lock() { *api = None; }
+        if let Ok(mut s) = state.server_state.lock() {
+            if *s == ApiServerState::Active {
+                *s = ApiServerState::Error("Server handle present but port unreachable".to_string());
+            }
+        }
     }
+    let server_state = state.server_state.lock()
+        .map(|s| s.clone())
+        .unwrap_or(ApiServerState::Error("State lock unavailable".to_string()));
     let mut clients = state.clients.lock()
         .map(|c| c.values().cloned().collect::<Vec<_>>())
         .unwrap_or_default();
     clients.sort_by(|a, b| a.ip.cmp(&b.ip));
-    MobileApiStatus { active, port: API_PORT, local_ip: local_ipv4(), clients }
+    MobileApiStatus { active, port: API_PORT, local_ip: local_ipv4(), clients, state: server_state }
 }
 
 // ---------------------------------------------------------------------------
@@ -206,6 +257,10 @@ pub fn publish_mdns(state: &MobileRuntimeState, tenant_id: String, tenant_name: 
 }
 
 pub fn unpublish_mdns(state: &MobileRuntimeState) -> NativeResult {
+    unpublish_mdns_internal(state)
+}
+
+fn unpublish_mdns_internal(state: &MobileRuntimeState) -> NativeResult {
     let mut mdns = match state.mdns.lock() {
         Ok(v) => v,
         Err(_) => return NativeResult { active: false, message: "mDNS state lock unavailable".to_string() },

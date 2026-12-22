@@ -57,30 +57,29 @@ class WindowsBackupTaskManager implements RuntimeService {
 
 class PostLoginCoordinator {
   private activeTenantId: string | null = null;
-  private readonly services: RuntimeService[] = [
-    syncService, deleteSyncService, backupScheduler, new MadPostApiServer(),
-    new MdnsPublisher(), new WindowsBackupTaskManager(), syncCommandPoller,
+  // Servicios ligados a la sesion Desktop: se detienen en logout/switch de usuario
+  private readonly sessionServices: RuntimeService[] = [
+    syncService, deleteSyncService, backupScheduler, new WindowsBackupTaskManager(), syncCommandPoller,
   ];
+  // Servicios de red: persisten mientras la app este abierta, independientes de la sesion Desktop
+  private readonly networkServices = { api: new MadPostApiServer(), mdns: new MdnsPublisher() };
+  private networkActiveTenantId: string | null = null;
 
   async start(context: RuntimeContext) {
     if (this.activeTenantId === context.tenantId && !context.isDemo) {
       runtimeLogger.info("PostLoginCoordinator", "Servicios ya inicializados para la sesion actual.", { tenantId: context.tenantId });
       return;
     }
-    if (this.activeTenantId) await this.stop();
+    if (this.activeTenantId) await this.stopSessionServices();
     this.activeTenantId = context.tenantId;
     runtimeLogger.info("PostLoginCoordinator", "Iniciando servicios posteriores al login.", { tenantId: context.tenantId, syncEnabled: context.syncEnabled, isDemo: context.isDemo ?? false });
 
     // En modo demo no se arrancan servicios de fondo: sync, backup, comandos remotos ni API movil
     if (!context.isDemo) {
-      const mobileEnabled = await mobileDevicesService.loadAutoStart().catch(() => false);
-      for (const service of this.services) {
-        if (!mobileEnabled && (service instanceof MadPostApiServer || service instanceof MdnsPublisher)) {
-          runtimeLogger.info("PostLoginCoordinator", "Servidor local omitido por configuracion.", {});
-          continue;
-        }
+      for (const service of this.sessionServices) {
         try { await service.start(context); } catch (error) { runtimeLogger.error("PostLoginCoordinator", "No fue posible inicializar un servicio.", error); }
       }
+      await this.startNetworkServices(context);
       void rolesService.ensureSystemRoles(context.tenantId).catch((error) =>
         runtimeLogger.error("PostLoginCoordinator", "No fue posible inicializar roles del sistema.", error),
       );
@@ -93,6 +92,25 @@ class PostLoginCoordinator {
     void this.reportAppVersion(context.tenantId);
     void this.warmupCache();
     runtimeLogger.info("PostLoginCoordinator", "Inicializacion posterior al login completada.", { tenantId: context.tenantId });
+  }
+
+  private async startNetworkServices(context: RuntimeContext) {
+    const mobileEnabled = await mobileDevicesService.loadAutoStart().catch(() => false);
+    if (!mobileEnabled) {
+      runtimeLogger.info("PostLoginCoordinator", "Servidor local omitido por configuracion.", {});
+      return;
+    }
+    // Si el servidor ya esta activo para el mismo tenant, no reiniciar
+    if (this.networkActiveTenantId === context.tenantId) {
+      runtimeLogger.info("PostLoginCoordinator", "Servidor local ya activo para este tenant.", { tenantId: context.tenantId });
+      return;
+    }
+    // Tenant diferente: el servidor Rust ignora start si ya esta corriendo (guard en start_api),
+    // por lo que solo lo arrancamos si no habia tenant previo. Si hubo cambio de tenant real
+    // (distinto tenantId) se requiere reinicio completo de la app.
+    this.networkActiveTenantId = context.tenantId;
+    try { await this.networkServices.api.start(context); } catch (error) { runtimeLogger.error("PostLoginCoordinator", "No fue posible inicializar el servidor local.", error); }
+    try { await this.networkServices.mdns.start(context); } catch (error) { runtimeLogger.error("PostLoginCoordinator", "No fue posible publicar mDNS.", error); }
   }
 
   private async reportAppVersion(tenantId: string) {
@@ -118,11 +136,17 @@ class PostLoginCoordinator {
     runtimeLogger.info("PostLoginCoordinator", "Cache precargado.", {});
   }
 
-  async stop() {
-    for (const service of [...this.services].reverse()) await service.stop();
+  private async stopSessionServices() {
+    for (const service of [...this.sessionServices].reverse()) await service.stop();
     appCache.invalidateAll();
     this.activeTenantId = null;
     runtimeLogger.info("PostLoginCoordinator", "Servicios de sesion detenidos.");
+  }
+
+  async stop() {
+    // stop() solo detiene servicios de sesion. Los servicios de red (HTTP + mDNS)
+    // persisten hasta el cierre de la app y son detenidos por el handler RunEvent::Exit en Rust.
+    await this.stopSessionServices();
   }
 }
 

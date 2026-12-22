@@ -23,8 +23,14 @@ pub fn run() {
         .manage(mobile_api::MobileRuntimeState::default())
         .manage(DownloadedUpdate(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![get_hostname, ensure_scheduled_tasks_registered, start_mobile_api, stop_mobile_api, mobile_api_status, publish_mdns, unpublish_mdns, broadcast_table_updated, list_releases, check_for_update_v2, download_update, install_update_v2, get_build_id, open_help_url, save_export_file, save_and_open_cash_close_pdf, save_and_open_invoice_pdf, open_cash_drawer, print_comanda, list_printers, store_logo, open_backups_folder, r2_configuration, r2_test_connection, r2_list_objects, r2_put_object, r2_delete_object, export_db_backup, restore_db_backup, exit_app])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                let state = app.state::<mobile_api::MobileRuntimeState>();
+                mobile_api::stop_api_on_exit(&state);
+            }
+        });
 }
 
 pub fn run_backup_cli(args: &[String]) -> Result<(), String> { backup_cli::run(args) }
