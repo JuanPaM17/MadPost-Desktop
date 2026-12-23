@@ -1,7 +1,8 @@
 mod api;
 mod backup_cli;
-mod r2_native;
+pub mod db;
 mod mobile_api;
+mod r2_native;
 use serde::Serialize;
 use std::{env, fs, process::Command};
 use std::sync::Mutex;
@@ -22,6 +23,40 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(mobile_api::MobileRuntimeState::default())
         .manage(DownloadedUpdate(Mutex::new(None)))
+        .setup(|app| {
+            // Resolver la ruta dist-web/ distribuida con el instalador.
+            // Candidatos en orden de preferencia:
+            //   1. resource_dir()/dist-web  - produccion (bundle.resources)
+            //   2. MADPOST_WEB_DIST env var  - override manual para desarrollo
+            //   3. <exe_dir>/dist-web         - fallback desarrollo cuando exe esta en src-tauri/
+            let candidates: Vec<std::path::PathBuf> = {
+                let mut v = vec![];
+                if let Ok(r) = app.path().resource_dir() { v.push(r.join("dist-web")); }
+                if let Ok(env_path) = std::env::var("MADPOST_WEB_DIST") { v.push(std::path::PathBuf::from(env_path)); }
+                if let Ok(exe) = std::env::current_exe() {
+                    if let Some(exe_dir) = exe.parent() {
+                        // En dev Tauri, el exe esta en src-tauri/target/debug/ -> subir tres niveles
+                        v.push(exe_dir.join("dist-web"));
+                        v.push(exe_dir.join("../../..").join("dist-web"));
+                    }
+                }
+                v
+            };
+
+            let web_dist = candidates.into_iter().find(|p| p.join("index.html").exists());
+
+            if let Some(ref path) = web_dist {
+                eprintln!("MadPost Web UI dist: {}", path.display());
+            } else {
+                eprintln!("MadPost Web UI dist: not found (run 'npm run build:web' first)");
+            }
+
+            let state = app.state::<mobile_api::MobileRuntimeState>();
+            if let Ok(mut guard) = state.web_dist_path.lock() {
+                *guard = web_dist;
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![get_hostname, ensure_scheduled_tasks_registered, start_mobile_api, stop_mobile_api, mobile_api_status, publish_mdns, unpublish_mdns, broadcast_table_updated, list_releases, check_for_update_v2, download_update, install_update_v2, get_build_id, open_help_url, save_export_file, save_and_open_cash_close_pdf, save_and_open_invoice_pdf, open_cash_drawer, print_comanda, list_printers, store_logo, open_backups_folder, r2_configuration, r2_test_connection, r2_list_objects, r2_put_object, r2_delete_object, export_db_backup, restore_db_backup, exit_app])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -41,8 +76,8 @@ fn get_hostname() -> String {
 }
 
 #[tauri::command]
-fn start_mobile_api(state: tauri::State<'_, mobile_api::MobileRuntimeState>, tenant_id: String, tenant_name: String, tenant_address: String) -> mobile_api::NativeResult {
-    mobile_api::start_api(&state, tenant_id, tenant_name, tenant_address)
+fn start_mobile_api(state: tauri::State<'_, mobile_api::MobileRuntimeState>, tenant_id: String, tenant_name: String, tenant_address: String, db_path: String) -> mobile_api::NativeResult {
+    mobile_api::start_api(&state, tenant_id, tenant_name, tenant_address, db_path)
 }
 
 #[tauri::command]

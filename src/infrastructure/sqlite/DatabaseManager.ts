@@ -378,6 +378,8 @@ class DatabaseManager {
 
   private async openAndMigrate(path: string): Promise<SqliteDatabase> {
     const database = await Database.load(path);
+    await database.execute("PRAGMA journal_mode=WAL");
+    await database.execute("PRAGMA busy_timeout=5000");
     await this.migrateLegacySyncQueue(database);
     for (const statement of migrations) {
       await database.execute(statement);

@@ -1,4 +1,5 @@
 import { BaseDirectory, copyFile, exists, mkdir, readDir, readFile, remove } from "@tauri-apps/plugin-fs";
+import { databaseManager } from "../../infrastructure/sqlite/DatabaseManager";
 import { tenantRepository } from "../../infrastructure/sqlite/repositories";
 import { runtimeLogger } from "../runtime/RuntimeLogger";
 import { connectivityMonitor } from "../sync/ConnectivityMonitor";
@@ -24,6 +25,8 @@ class BackupService {
 
   async createLocalBackup() {
     await mkdir(BACKUP_DIRECTORY, { baseDir: BaseDirectory.AppData, recursive: true });
+    const db = await databaseManager.database().catch(() => null);
+    if (db) await db.execute("PRAGMA wal_checkpoint(TRUNCATE)").catch(() => {});
     const fileName = `madpost_backup_${localTimestamp(new Date())}.db`;
     await copyFile("madpost.db", `${BACKUP_DIRECTORY}/${fileName}`, { fromPathBaseDir: BaseDirectory.AppData, toPathBaseDir: BaseDirectory.AppData });
     runtimeLogger.info("BackupService", "Backup local creado.", { fileName });

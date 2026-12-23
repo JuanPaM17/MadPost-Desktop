@@ -1,6 +1,9 @@
 node_modules
 dist
 dist-ssr
+# dist-web/ es generado por npm run build:web; solo el placeholder se versiona
+dist-web/*
+!dist-web/index.html
 *.local
 
 # Local environment secrets

@@ -7,7 +7,9 @@
     "dev": "vite --host 127.0.0.1 --port 1420",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "dev:web": "vite --config vite.web.config.ts --host 127.0.0.1 --port 1421",
+    "build:web": "vite build --config vite.web.config.ts && node -e \"const fs=require('fs');const p='dist-web/index.web.html';if(fs.existsSync(p)){fs.renameSync(p,'dist-web/index.html');}\""
   },
   "dependencies": {
     "@chakra-ui/react": "^3.37.0",

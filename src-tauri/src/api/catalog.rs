@@ -24,7 +24,7 @@ pub fn router() -> Router<ApiContext> {
 // ---------------------------------------------------------------------------
 
 fn open_db(db_path: &str) -> Result<Connection, String> {
-    Connection::open(db_path).map_err(|e| e.to_string())
+    crate::db::open(db_path)
 }
 
 fn err500(msg: impl Into<String>) -> (StatusCode, Json<Value>) {

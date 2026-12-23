@@ -84,7 +84,7 @@ pub fn router() -> Router<ApiContext> {
 type DbResult<T> = Result<T, String>;
 
 fn open_db(db_path: &str) -> DbResult<Connection> {
-    Connection::open(db_path).map_err(|e| e.to_string())
+    crate::db::open(db_path)
 }
 
 fn new_uuid() -> String {

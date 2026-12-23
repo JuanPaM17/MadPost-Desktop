@@ -11,6 +11,7 @@ import { APP_VERSION, getLocalBuildId } from "../update/UpdateService";
 import { supabaseConnection } from "../../infrastructure/supabase/SupabaseClient";
 import { appCache } from "../../infrastructure/AppCache";
 import { rolesService } from "../roles/RolesService";
+import { databaseManager } from "../../infrastructure/sqlite/DatabaseManager";
 
 export type RuntimeContext = {
   tenantId: string;
@@ -25,10 +26,15 @@ interface RuntimeService {
   stop(): Promise<void>;
 }
 
-class MadPostApiServer implements RuntimeService {
-  async start(context: RuntimeContext) {
-    const result = await invoke<NativeRuntimeResult>("start_mobile_api", { tenantId: context.tenantId, tenantName: context.tenantName, tenantAddress: context.tenantAddress ?? "" });
-    runtimeLogger.info("MadPostApiServer", result.message, { active: result.active, tenantId: context.tenantId });
+class MadPostApiServer {
+  async start(context: RuntimeContext, dbPath: string) {
+    const result = await invoke<NativeRuntimeResult>("start_mobile_api", {
+      tenantId: context.tenantId,
+      tenantName: context.tenantName,
+      tenantAddress: context.tenantAddress ?? "",
+      dbPath,
+    });
+    runtimeLogger.info("MadPostApiServer", result.message, { active: result.active, tenantId: context.tenantId, dbPath });
   }
   async stop() { const result = await invoke<NativeRuntimeResult>("stop_mobile_api"); runtimeLogger.info("MadPostApiServer", result.message, { active: result.active }); }
 }
@@ -55,15 +61,28 @@ class WindowsBackupTaskManager implements RuntimeService {
   async stop() {}
 }
 
+/** Devuelve la ruta absoluta al archivo SQLite activo (produccion o demo). */
+async function resolveActiveDbPath(): Promise<string> {
+  const { appDataDir, join } = await import("@tauri-apps/api/path");
+  const base = await appDataDir();
+  const filename = databaseManager.isDemoMode() ? "madpost_demo.db" : "madpost.db";
+  return join(base, filename);
+}
+
 class PostLoginCoordinator {
   private activeTenantId: string | null = null;
-  // Servicios ligados a la sesion Desktop: se detienen en logout/switch de usuario
+  // Servicios ligados a la sesion Desktop: se detienen en logout/switch de usuario.
+  // En modo demo no se arrancan: sync, backup ni comandos remotos.
   private readonly sessionServices: RuntimeService[] = [
     syncService, deleteSyncService, backupScheduler, new WindowsBackupTaskManager(), syncCommandPoller,
   ];
-  // Servicios de red: persisten mientras la app este abierta, independientes de la sesion Desktop
-  private readonly networkServices = { api: new MadPostApiServer(), mdns: new MdnsPublisher() };
-  private networkActiveTenantId: string | null = null;
+  // Servicios de red: persisten mientras la app este abierta, independientes de la sesion Desktop.
+  // Funcionan tanto en modo normal como en modo demo.
+  private readonly networkApiServer = new MadPostApiServer();
+  private readonly networkMdns = new MdnsPublisher();
+  // Clave de contexto de red activo: "tenantId:dbFilename:demo|prod"
+  // Permite detectar cambios de contexto reales (ej. logout demo -> produccion con mismo tenantId)
+  private networkContextKey: string | null = null;
 
   async start(context: RuntimeContext) {
     if (this.activeTenantId === context.tenantId && !context.isDemo) {
@@ -74,12 +93,11 @@ class PostLoginCoordinator {
     this.activeTenantId = context.tenantId;
     runtimeLogger.info("PostLoginCoordinator", "Iniciando servicios posteriores al login.", { tenantId: context.tenantId, syncEnabled: context.syncEnabled, isDemo: context.isDemo ?? false });
 
-    // En modo demo no se arrancan servicios de fondo: sync, backup, comandos remotos ni API movil
+    // En modo demo no se arrancan servicios de sesion: sync, backup, comandos remotos
     if (!context.isDemo) {
       for (const service of this.sessionServices) {
         try { await service.start(context); } catch (error) { runtimeLogger.error("PostLoginCoordinator", "No fue posible inicializar un servicio.", error); }
       }
-      await this.startNetworkServices(context);
       void rolesService.ensureSystemRoles(context.tenantId).catch((error) =>
         runtimeLogger.error("PostLoginCoordinator", "No fue posible inicializar roles del sistema.", error),
       );
@@ -88,6 +106,9 @@ class PostLoginCoordinator {
         runtimeLogger.error("PostLoginCoordinator", "No fue posible inicializar el usuario demo.", error),
       );
     }
+
+    // El servidor HTTP funciona en modo normal y en modo demo
+    await this.startNetworkServices(context);
 
     void this.reportAppVersion(context.tenantId);
     void this.warmupCache();
@@ -100,17 +121,24 @@ class PostLoginCoordinator {
       runtimeLogger.info("PostLoginCoordinator", "Servidor local omitido por configuracion.", {});
       return;
     }
-    // Si el servidor ya esta activo para el mismo tenant, no reiniciar
-    if (this.networkActiveTenantId === context.tenantId) {
-      runtimeLogger.info("PostLoginCoordinator", "Servidor local ya activo para este tenant.", { tenantId: context.tenantId });
+
+    const dbPath = await resolveActiveDbPath();
+    const contextKey = `${context.tenantId}:${dbPath}:${context.isDemo ? "demo" : "prod"}`;
+
+    if (this.networkContextKey === contextKey) {
+      runtimeLogger.info("PostLoginCoordinator", "Servidor local ya activo para este contexto.", { contextKey });
       return;
     }
-    // Tenant diferente: el servidor Rust ignora start si ya esta corriendo (guard en start_api),
-    // por lo que solo lo arrancamos si no habia tenant previo. Si hubo cambio de tenant real
-    // (distinto tenantId) se requiere reinicio completo de la app.
-    this.networkActiveTenantId = context.tenantId;
-    try { await this.networkServices.api.start(context); } catch (error) { runtimeLogger.error("PostLoginCoordinator", "No fue posible inicializar el servidor local.", error); }
-    try { await this.networkServices.mdns.start(context); } catch (error) { runtimeLogger.error("PostLoginCoordinator", "No fue posible publicar mDNS.", error); }
+
+    // Contexto diferente al activo: el guard en start_api de Rust detectara la clave distinta
+    // y detendra el servidor anterior antes de iniciar el nuevo.
+    try {
+      await this.networkApiServer.start(context, dbPath);
+      this.networkContextKey = contextKey;
+    } catch (error) {
+      runtimeLogger.error("PostLoginCoordinator", "No fue posible inicializar el servidor local.", error);
+    }
+    try { await this.networkMdns.start(context); } catch (error) { runtimeLogger.error("PostLoginCoordinator", "No fue posible publicar mDNS.", error); }
   }
 
   private async reportAppVersion(tenantId: string) {

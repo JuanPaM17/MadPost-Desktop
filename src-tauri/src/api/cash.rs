@@ -15,7 +15,7 @@ async fn session_current(
     let db_path = context.db_path.clone();
 
     let result = tokio::task::spawn_blocking(move || {
-        let conn = rusqlite::Connection::open(&db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&db_path)?;
         let row = conn.query_row(
             "SELECT id, session_number, opened_at FROM cash_sessions \
              WHERE tenant_id=?1 AND status='OPEN' ORDER BY opened_at DESC LIMIT 1",

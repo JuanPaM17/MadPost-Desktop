@@ -3,7 +3,7 @@ import { sessionContext } from "../../core/session/SessionContext";
 import { databaseManager } from "../../infrastructure/sqlite/DatabaseManager";
 
 export type MobileClient = { ip: string; connected_at: string };
-export type MobileApiStatus = { active: boolean; port: number; local_ip: string | null; clients: MobileClient[] };
+export type MobileApiStatus = { active: boolean; port: number; local_ip: string | null; local_ips: string[]; clients: MobileClient[] };
 export type DeviceAlias = { ip: string; alias: string };
 export type MobileDevice = { id: string; alias: string; status: "pending" | "approved" | "revoked"; last_ip: string | null; last_seen_at: string | null; registered_at: string };
 
@@ -44,7 +44,10 @@ class MobileDevicesService {
     const database = await databaseManager.database();
     const rows = await database.select<{ address: string | null }[]>("SELECT address FROM tenants WHERE id=$1", [ctx.tenantId]);
     const tenantAddress = rows[0]?.address ?? "";
-    const result = await invoke<{ active: boolean; message: string }>("start_mobile_api", { tenantId: ctx.tenantId, tenantName: ctx.tenantName, tenantAddress });
+    const { appDataDir, join } = await import("@tauri-apps/api/path");
+    const base = await appDataDir();
+    const dbPath = await join(base, databaseManager.isDemoMode() ? "madpost_demo.db" : "madpost.db");
+    const result = await invoke<{ active: boolean; message: string }>("start_mobile_api", { tenantId: ctx.tenantId, tenantName: ctx.tenantName, tenantAddress, dbPath });
     if (result.active) {
       await invoke("publish_mdns", { tenantId: ctx.tenantId, tenantName: ctx.tenantName, tenantAddress }).catch(() => {});
     }

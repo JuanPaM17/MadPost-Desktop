@@ -65,7 +65,7 @@ async fn login(
     let device_id = body.device_id.clone();
 
     let result = tokio::task::spawn_blocking(move || {
-        let conn = rusqlite::Connection::open(&context.db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&context.db_path)?;
 
         // Si viene deviceId, verificar/registrar el dispositivo antes de validar credenciales
         if let Some(ref did) = device_id {
@@ -187,7 +187,7 @@ async fn device_status(
 ) -> impl IntoResponse {
     let device_id = query.device_id.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let conn = rusqlite::Connection::open(&context.db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&context.db_path)?;
         let status: Option<String> = conn.query_row(
             "SELECT status FROM mobile_devices WHERE id=?1 AND tenant_id=?2 LIMIT 1",
             rusqlite::params![device_id, context.tenant_id],
@@ -215,7 +215,7 @@ async fn list_devices(
     }
     let tenant_id = user.tenant_id.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let conn = rusqlite::Connection::open(&context.db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&context.db_path)?;
         let mut stmt = conn.prepare(
             "SELECT id, alias, status, last_ip, last_seen_at, registered_at FROM mobile_devices WHERE tenant_id=?1 ORDER BY registered_at DESC",
         ).map_err(|e| e.to_string())?;
@@ -253,7 +253,7 @@ async fn patch_device(
     }
     let tenant_id = user.tenant_id.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let conn = rusqlite::Connection::open(&context.db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&context.db_path)?;
         if let Some(ref alias) = body.alias {
             conn.execute(
                 "UPDATE mobile_devices SET alias=?1 WHERE id=?2 AND tenant_id=?3",
@@ -292,7 +292,7 @@ async fn delete_device(
     }
     let tenant_id = user.tenant_id.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let conn = rusqlite::Connection::open(&context.db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&context.db_path)?;
         conn.execute(
             "DELETE FROM mobile_devices WHERE id=?1 AND tenant_id=?2",
             rusqlite::params![id, tenant_id],
@@ -318,7 +318,7 @@ async fn get_profile(
     let tenant_id = user.tenant_id.clone();
 
     let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
-        let conn = rusqlite::Connection::open(&context.db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&context.db_path)?;
         let (username, display_name, role): (String, Option<String>, String) = conn
             .query_row(
                 "SELECT username, display_name, role FROM users WHERE id=?1 AND tenant_id=?2 LIMIT 1",
@@ -354,7 +354,7 @@ async fn update_profile(
     let tenant_id = user.tenant_id.clone();
 
     let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
-        let conn = rusqlite::Connection::open(&context.db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&context.db_path)?;
 
         // Cargar usuario actual
         let (current_hash, current_username, current_display): (String, String, Option<String>) = conn

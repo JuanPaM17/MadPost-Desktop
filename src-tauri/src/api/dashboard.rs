@@ -15,7 +15,7 @@ async fn summary(
     let db_path = context.db_path.clone();
 
     let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
-        let conn = rusqlite::Connection::open(&db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&db_path)?;
 
         // Caja abierta
         let cash = conn.query_row(

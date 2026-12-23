@@ -1,6 +1,6 @@
 use axum::{
     extract::{connect_info::ConnectInfo, ws::{Message, WebSocket, WebSocketUpgrade}, Query, State},
-    http::Method,
+    http::{Method, StatusCode, Uri},
     middleware,
     response::IntoResponse,
     routing::get,
@@ -8,16 +8,16 @@ use axum::{
 };
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, net::{SocketAddr, TcpListener, UdpSocket}, sync::{Arc, Mutex}};
+use std::{collections::HashMap, net::{SocketAddr, TcpListener, UdpSocket}, path::PathBuf, sync::{Arc, Mutex}};
 use tokio::sync::{broadcast, oneshot};
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::{cors::{Any, CorsLayer}, services::{ServeDir, ServeFile}};
 
 use crate::api::{auth_middleware, verify_jwt, ApiContext, WsClientInfo};
 
 const API_PORT: u16 = 8765;
 
 // ---------------------------------------------------------------------------
-// Estado en memoria del servidor y mDNS
+// Maquina de estados del servidor
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -31,6 +31,10 @@ pub enum ApiServerState {
     Error(String),
 }
 
+// ---------------------------------------------------------------------------
+// Estado en memoria del servidor y mDNS
+// ---------------------------------------------------------------------------
+
 pub struct MobileRuntimeState {
     api: Mutex<Option<ApiHandle>>,
     mdns: Mutex<Option<MdnsHandle>>,
@@ -38,6 +42,10 @@ pub struct MobileRuntimeState {
     jwt_secret: Mutex<Option<String>>,
     broadcast_tx: broadcast::Sender<String>,
     pub server_state: Mutex<ApiServerState>,
+    // Clave de contexto activo: "tenantId:dbPath". Permite detectar cambios de DB (ej. demo vs real).
+    active_context_key: Mutex<Option<String>>,
+    // Ruta al directorio dist-web/ distribuido con el instalador. None si no esta disponible.
+    pub web_dist_path: Mutex<Option<PathBuf>>,
 }
 
 impl Default for MobileRuntimeState {
@@ -50,6 +58,8 @@ impl Default for MobileRuntimeState {
             jwt_secret: Mutex::new(None),
             broadcast_tx,
             server_state: Mutex::new(ApiServerState::Disabled),
+            active_context_key: Mutex::new(None),
+            web_dist_path: Mutex::new(None),
         }
     }
 }
@@ -65,6 +75,7 @@ pub struct MobileApiStatus {
     pub active: bool,
     pub port: u16,
     pub local_ip: Option<String>,
+    pub local_ips: Vec<String>,
     pub clients: Vec<WsClientInfo>,
     pub state: ApiServerState,
 }
@@ -82,13 +93,38 @@ pub fn broadcast_table_updated(state: &MobileRuntimeState, table_id: String) {
     );
 }
 
-pub fn start_api(state: &MobileRuntimeState, tenant_id: String, tenant_name: String, tenant_address: String) -> NativeResult {
-    let mut api = match state.api.lock() {
-        Ok(v) => v,
-        Err(_) => return NativeResult { active: false, message: "API state lock unavailable".to_string() },
-    };
-    if api.is_some() {
-        return NativeResult { active: true, message: format!("MadPost API already listening on 0.0.0.0:{API_PORT}") };
+/// Inicia el servidor HTTP.
+/// db_path: ruta absoluta al archivo SQLite que debe usar este servidor.
+/// Si el servidor ya esta activo para el mismo contexto (tenant+db), retorna sin reiniciar.
+/// Si el contexto cambio (ej. de DB real a DB demo), detiene el servidor anterior primero.
+pub fn start_api(
+    state: &MobileRuntimeState,
+    tenant_id: String,
+    tenant_name: String,
+    tenant_address: String,
+    db_path: String,
+) -> NativeResult {
+    let web_dist = state.web_dist_path.lock().ok().and_then(|p| p.clone());
+    let context_key = format!("{}:{}", tenant_id, db_path);
+
+    // Verificar si ya hay un servidor activo para este mismo contexto
+    {
+        let api = match state.api.lock() {
+            Ok(v) => v,
+            Err(_) => return NativeResult { active: false, message: "API state lock unavailable".to_string() },
+        };
+        if api.is_some() {
+            let current_key = state.active_context_key.lock()
+                .ok()
+                .and_then(|k| k.clone());
+            if current_key.as_deref() == Some(&context_key) {
+                return NativeResult { active: true, message: format!("MadPost API already listening on 0.0.0.0:{API_PORT}") };
+            }
+            // Contexto diferente: detener antes de reiniciar. Soltar el lock de api primero.
+            drop(api);
+            stop_api_internal(state);
+            unpublish_mdns_internal(state);
+        }
     }
 
     if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Starting; }
@@ -106,14 +142,6 @@ pub fn start_api(state: &MobileRuntimeState, tenant_id: String, tenant_name: Str
             *guard = Some(hex_encode(&bytes));
         }
         guard.clone().unwrap()
-    };
-
-    let db_path = match std::env::var("APPDATA") {
-        Ok(appdata) => format!("{}\\com.madpost.desktop\\madpost.db", appdata),
-        Err(_) => {
-            if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Error("APPDATA not available".to_string()); }
-            return NativeResult { active: false, message: "APPDATA not available".to_string() };
-        }
     };
 
     let listener = match TcpListener::bind(("0.0.0.0", API_PORT)) {
@@ -146,7 +174,7 @@ pub fn start_api(state: &MobileRuntimeState, tenant_id: String, tenant_name: Str
         };
         if let Err(e) = axum::serve(
             listener,
-            router(context).into_make_service_with_connect_info::<SocketAddr>(),
+            router(context, web_dist).into_make_service_with_connect_info::<SocketAddr>(),
         )
         .with_graceful_shutdown(async { let _ = receiver.await; })
         .await
@@ -155,7 +183,8 @@ pub fn start_api(state: &MobileRuntimeState, tenant_id: String, tenant_name: Str
         }
     });
 
-    *api = Some(ApiHandle { shutdown });
+    if let Ok(mut api) = state.api.lock() { *api = Some(ApiHandle { shutdown }); }
+    if let Ok(mut k) = state.active_context_key.lock() { *k = Some(context_key); }
     if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Active; }
     NativeResult { active: true, message: format!("MadPost API listening on http://0.0.0.0:{API_PORT}/") }
 }
@@ -163,17 +192,20 @@ pub fn start_api(state: &MobileRuntimeState, tenant_id: String, tenant_name: Str
 pub fn stop_api(state: &MobileRuntimeState) -> NativeResult {
     if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Stopping; }
     let result = stop_api_internal(state);
+    if let Ok(mut k) = state.active_context_key.lock() { *k = None; }
     if let Ok(mut s) = state.server_state.lock() {
         *s = if result.active { ApiServerState::Active } else { ApiServerState::Disabled };
     }
     result
 }
 
-/// Detiene el servidor al cerrar la aplicacion. Llama stop_api y unpublish_mdns.
-/// Debe invocarse desde el handler de cierre de la app (RunEvent::Exit / on_window_event).
+/// Detiene el servidor HTTP y mDNS al cerrar la aplicacion.
+/// Invocado desde el handler RunEvent::Exit en lib.rs.
 pub fn stop_api_on_exit(state: &MobileRuntimeState) {
     stop_api_internal(state);
     unpublish_mdns_internal(state);
+    if let Ok(mut k) = state.active_context_key.lock() { *k = None; }
+    if let Ok(mut s) = state.server_state.lock() { *s = ApiServerState::Disabled; }
 }
 
 fn stop_api_internal(state: &MobileRuntimeState) -> NativeResult {
@@ -201,6 +233,7 @@ pub fn api_status(state: &MobileRuntimeState) -> MobileApiStatus {
     // Si el handle existe pero TCP falla -> el server cayo, limpiar para poder reiniciar
     if handle_exists && !tcp_ok {
         if let Ok(mut api) = state.api.lock() { *api = None; }
+        if let Ok(mut k) = state.active_context_key.lock() { *k = None; }
         if let Ok(mut s) = state.server_state.lock() {
             if *s == ApiServerState::Active {
                 *s = ApiServerState::Error("Server handle present but port unreachable".to_string());
@@ -214,7 +247,9 @@ pub fn api_status(state: &MobileRuntimeState) -> MobileApiStatus {
         .map(|c| c.values().cloned().collect::<Vec<_>>())
         .unwrap_or_default();
     clients.sort_by(|a, b| a.ip.cmp(&b.ip));
-    MobileApiStatus { active, port: API_PORT, local_ip: local_ipv4(), clients, state: server_state }
+    let all_ips = local_ips();
+    let primary_ip = all_ips.first().cloned().or_else(local_ipv4);
+    MobileApiStatus { active, port: API_PORT, local_ip: primary_ip, local_ips: all_ips, clients, state: server_state }
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +313,7 @@ fn unpublish_mdns_internal(state: &MobileRuntimeState) -> NativeResult {
 // Router principal
 // ---------------------------------------------------------------------------
 
-fn router(context: ApiContext) -> Router {
+fn router(context: ApiContext, web_dist: Option<PathBuf>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE, Method::PUT])
@@ -297,20 +332,45 @@ fn router(context: ApiContext) -> Router {
         .merge(crate::api::tables::router())
         .layer(middleware::from_fn_with_state(context.clone(), auth_middleware));
 
-    public.merge(protected).with_state(context).layer(cors)
+    // Las rutas de API tienen prioridad absoluta sobre el ServeDir.
+    // El fallback SPA solo aplica cuando ninguna ruta de API coincide.
+    let api_routes = public.merge(protected).with_state(context);
+
+    match web_dist {
+        Some(dist_path) => {
+            let index_path = dist_path.join("index.html");
+            let serve_dir = ServeDir::new(&dist_path)
+                .not_found_service(ServeFile::new(&index_path));
+            api_routes
+                .fallback_service(serve_dir)
+                .layer(cors)
+        }
+        None => {
+            // Sin dist-web disponible: devuelve 503 en rutas no-API
+            api_routes
+                .fallback(no_web_ui)
+                .layer(cors)
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Discovery
+// Discovery y fallback
 // ---------------------------------------------------------------------------
 
+async fn no_web_ui(_uri: Uri) -> impl IntoResponse {
+    (StatusCode::SERVICE_UNAVAILABLE, "Web UI not available")
+}
+
 async fn discovery(State(context): State<ApiContext>) -> impl axum::response::IntoResponse {
+    let ips = local_ips();
     axum::Json(serde_json::json!({
         "tenantId": context.tenant_id,
         "tenantName": context.tenant_name,
         "tenantAddress": context.tenant_address,
         "version": env!("CARGO_PKG_VERSION"),
         "port": API_PORT,
+        "localIps": ips,
     }))
 }
 
@@ -376,11 +436,74 @@ async fn websocket_session(mut socket: WebSocket, context: ApiContext, address: 
 // Helpers internos
 // ---------------------------------------------------------------------------
 
+/// Devuelve la IP primaria de la red fisica (la misma que usa el sistema para salir a Internet).
+/// Usa el truco UDP: conectar a 8.8.8.8 sin enviar paquetes, leer la IP local resultante.
 fn local_ipv4() -> Option<String> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("8.8.8.8:80").ok()?;
-    let address = socket.local_addr().ok()?.ip();
-    address.is_ipv4().then_some(address.to_string())
+    let addr = socket.local_addr().ok()?;
+    let ip = addr.ip();
+    if ip.is_ipv4() && !ip.is_loopback() { Some(ip.to_string()) } else { None }
+}
+
+/// Devuelve todas las IPs IPv4 de la maquina accesibles desde la LAN.
+/// Filtra: loopback (127.x), link-local (169.254.x), y rangos tipicos de adaptadores
+/// virtuales (Hyper-V / Docker / WSL en 172.16-31, VirtualBox host-only en 192.168.56.x).
+fn local_ips() -> Vec<String> {
+    let hostname = get_hostname().unwrap_or_default();
+    let mut candidates: Vec<String> = if !hostname.is_empty() {
+        use std::net::ToSocketAddrs;
+        (hostname.as_str(), 0u16).to_socket_addrs()
+            .map(|iter| {
+                iter.filter_map(|sa| {
+                    let ip = sa.ip();
+                    if !ip.is_ipv4() || ip.is_loopback() || is_virtual_adapter(&ip) { return None; }
+                    Some(ip.to_string())
+                }).collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    // Poner la IP primaria primero; si no estaba en la lista, insertarla.
+    if let Some(primary) = local_ipv4() {
+        if let Some(pos) = candidates.iter().position(|ip| *ip == primary) {
+            candidates.swap(0, pos);
+        } else if !candidates.contains(&primary) {
+            candidates.insert(0, primary);
+        }
+    }
+    candidates.dedup();
+    candidates
+}
+
+fn is_virtual_adapter(ip: &std::net::IpAddr) -> bool {
+    if let std::net::IpAddr::V4(v4) = ip {
+        let o = v4.octets();
+        // Link-local: 169.254.x.x
+        if o[0] == 169 && o[1] == 254 { return true; }
+        // Hyper-V Default Switch / Docker / WSL: 172.16.0.0/12
+        if o[0] == 172 && o[1] >= 16 && o[1] <= 31 { return true; }
+        // VirtualBox host-only por defecto: 192.168.56.x
+        if o[0] == 192 && o[1] == 168 && o[2] == 56 { return true; }
+    }
+    false
+}
+
+/// Obtiene el nombre del host sin crates externos.
+/// Windows expone COMPUTERNAME; Linux/Mac expone HOSTNAME o /proc/sys/kernel/hostname.
+fn get_hostname() -> Option<String> {
+    if let Ok(name) = std::env::var("COMPUTERNAME") {
+        if !name.is_empty() { return Some(name); }
+    }
+    if let Ok(name) = std::env::var("HOSTNAME") {
+        if !name.is_empty() { return Some(name); }
+    }
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 fn rand_byte() -> u8 {

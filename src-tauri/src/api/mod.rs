@@ -87,7 +87,7 @@ pub async fn auth_middleware(
         let db_path = context.db_path.clone();
         let tenant_id = claims.tenant_id.clone();
         let status = tokio::task::spawn_blocking(move || {
-            let conn = rusqlite::Connection::open(&db_path).ok()?;
+            let conn = crate::db::open(&db_path).ok()?;
             conn.query_row(
                 "SELECT status FROM mobile_devices WHERE id=?1 AND tenant_id=?2 LIMIT 1",
                 rusqlite::params![device_id, tenant_id],

@@ -16,7 +16,7 @@ async fn max_sauces(
     let db_path = context.db_path.clone();
 
     let result = tokio::task::spawn_blocking(move || -> Result<i64, String> {
-        let conn = rusqlite::Connection::open(&db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&db_path)?;
         let val: Option<i64> = conn.query_row(
             "SELECT max_sauces FROM tenants WHERE id=?1",
             rusqlite::params![tenant_id],
@@ -40,7 +40,7 @@ async fn delivery_types(
     let db_path = context.db_path.clone();
 
     let result = tokio::task::spawn_blocking(move || {
-        let conn = rusqlite::Connection::open(&db_path).map_err(|e| e.to_string())?;
+        let conn = crate::db::open(&db_path)?;
         let mut stmt = conn.prepare(
             "SELECT id, name, price, sort_order FROM delivery_types \
              WHERE tenant_id=?1 ORDER BY sort_order, name COLLATE NOCASE",
