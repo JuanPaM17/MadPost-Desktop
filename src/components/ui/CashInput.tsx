@@ -14,16 +14,27 @@ interface CashInputProps {
 
 export function CashInput({ value, onChange, onClear, exact, placeholder = "0" }: CashInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  // true = el próximo clic de billete acumula; false = reemplaza
+  const billAccumulating = useRef(false);
 
   function handleClear() {
-    onChange("");
-    onClear?.();
+    billAccumulating.current = false;
+    if (onClear) {
+      onClear();
+    } else {
+      onChange("");
+    }
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
   function applyBill(bill: number) {
-    const base = value.trim() ? (Number(value.replace(/[\s.,]/g, "")) || 0) : 0;
-    onChange(String(base + bill));
+    if (billAccumulating.current) {
+      const base = Number(value.replace(/\D/g, "")) || 0;
+      onChange(String(base + bill));
+    } else {
+      onChange(String(bill));
+      billAccumulating.current = true;
+    }
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
@@ -33,7 +44,7 @@ export function CashInput({ value, onChange, onClear, exact, placeholder = "0" }
         <Input
           ref={inputRef}
           value={value}
-          onChange={(e) => { const v = e.target.value.replace(/\D/g, ""); onChange(v); }}
+          onChange={(e) => { const v = e.target.value.replace(/\D/g, ""); billAccumulating.current = false; onChange(v); }}
           type="text"
           inputMode="numeric"
           placeholder={placeholder}
