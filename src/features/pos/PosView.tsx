@@ -1,5 +1,4 @@
 import { Badge, Box, Button, Flex, Heading, Input, Spinner, Text } from "@chakra-ui/react";
-import { invoke } from "@tauri-apps/api/core";
 import { CircleAlert, Flame, LockKeyhole, MessageSquare, Minus, Pencil, Plus, Printer, ShoppingCart, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cashRegisterService, type CashSession } from "../cashregister/CashRegisterService";
@@ -199,7 +198,20 @@ function CartPanel({ cash, active, items, additions, sauces, maxSauces, total, o
 }
 type PayMethod = "cash" | "card" | "split";
 
-function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes, hasPrinter, bizSettings, onClose, onConfirmed }: { cash: CashSession; items: CartItem[]; additions: PosAddition[]; sauces: PosSauce[]; subtotal: number; deliveryTypes: DeliveryType[]; hasPrinter: boolean; bizSettings: Awaited<ReturnType<typeof businessConfigService.load>> | null; onClose: () => void; onConfirmed: () => void }) {
+export type CheckoutSubmitParams = {
+  method: PayMethod;
+  total: number;
+  cashNum: number;
+  splitCashNum: number;
+  splitCardNum: number;
+  splitCashGivenNum: number;
+  changeCash: number;
+  orderNote: string;
+  selectedDelivery: DeliveryType | null;
+  printInvoice: boolean;
+};
+
+export function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes, hasPrinter, bizSettings, onClose, onConfirmed, onSubmitOverride }: { cash?: CashSession; items: CartItem[]; additions: PosAddition[]; sauces: PosSauce[]; subtotal: number; deliveryTypes: DeliveryType[]; hasPrinter: boolean; bizSettings: Awaited<ReturnType<typeof businessConfigService.load>> | null; onClose: () => void; onConfirmed: () => void; onSubmitOverride?: (params: CheckoutSubmitParams) => Promise<void> }) {
   const [selectedDelivery, setSelectedDelivery] = useState<DeliveryType | null>(null);
   const [method, setMethod] = useState<PayMethod>("cash");
   const [cashGiven, setCashGiven] = useState("");
@@ -348,6 +360,12 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
           onClick={async () => {
             setSaving(true);
             try {
+              if (onSubmitOverride) {
+                await onSubmitOverride({ method, total, cashNum, splitCashNum, splitCardNum, splitCashGivenNum, changeCash, orderNote, selectedDelivery, printInvoice });
+                onConfirmed();
+                onClose();
+                return;
+              }
               const payMethod: import("./SaleService").SalePaymentMethod =
                 method === "cash" ? "CASH" : method === "card" ? "CARD" : "SPLIT";
               const saleItems: import("./SaleService").SaleItemRequest[] = items.map((item) => ({
@@ -374,7 +392,7 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
                 })),
               }));
               const req: import("./SaleService").SaleRequest = {
-                cash,
+                cash: cash!,
                 items: saleItems,
                 paymentMethod: payMethod,
                 total,
@@ -395,7 +413,7 @@ function CheckoutModal({ cash, items, additions, sauces, subtotal, deliveryTypes
               if (bizSettings?.phone && saleService.normalizeWhatsAppPhone(bizSettings.phone)) {
                 const shouldSend = bizSettings.deliveryWhatsapp === "TODAS" || (bizSettings.deliveryWhatsapp === "SOLO_DOMICILIOS" && !!selectedDelivery);
                 if (shouldSend) {
-                  try { void invoke("open_help_url", { url: saleService.buildWhatsAppUrl(bizSettings.name, result.invoiceNumber, req, additions, sauces) }); } catch { /* non-fatal */ }
+                  import("@tauri-apps/api/core").then(({ invoke }) => { void invoke("open_help_url", { url: saleService.buildWhatsAppUrl(bizSettings.name, result.invoiceNumber, req, additions, sauces) }); }).catch(() => {});
                 }
               }
               // Cajon (efectivo o dividido)

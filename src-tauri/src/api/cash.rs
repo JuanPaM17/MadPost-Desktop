@@ -11,6 +11,10 @@ async fn session_current(
     State(context): State<ApiContext>,
     Extension(user): Extension<AuthUser>,
 ) -> impl IntoResponse {
+    // Caja no esta disponible como modulo web.
+    if user.is_web_session {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": "Modulo no disponible en acceso web." }))).into_response();
+    }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 

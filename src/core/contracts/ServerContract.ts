@@ -32,14 +32,15 @@ export interface ServerContract {
 // ---------------------------------------------------------------------------
 
 export type ApiErrorCode =
-  | "connection"      // Sin conexion al servidor / red caida
-  | "timeout"         // La solicitud supero el tiempo maximo de espera
-  | "unauthorized"    // 401: sesion invalida o token expirado
-  | "forbidden"       // 403: permisos insuficientes
-  | "not_found"       // 404: recurso no encontrado
-  | "conflict"        // 409: conflicto de concurrencia
-  | "not_implemented" // 501: operacion aun no disponible en este entorno
-  | "server_error"    // 5xx: error interno del servidor
+  | "connection"        // Sin conexion al servidor / red caida
+  | "timeout"           // La solicitud supero el tiempo maximo de espera
+  | "unauthorized"      // 401: sesion invalida o token expirado
+  | "forbidden"         // 403: permisos insuficientes
+  | "not_found"         // 404: recurso no encontrado
+  | "conflict"          // 409: conflicto de concurrencia
+  | "too_many_requests" // 429: rate limiting activo
+  | "not_implemented"   // 501: operacion aun no disponible en este entorno
+  | "server_error"      // 5xx: error interno del servidor
   | "invalid_response"; // La respuesta no es JSON valido o tiene formato inesperado
 
 export interface ApiError extends Error {

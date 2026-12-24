@@ -234,6 +234,25 @@ const migrations = [
     cash_opened_at  TEXT,
     cash_closed_at  TEXT
   )`,
+  `CREATE TABLE IF NOT EXISTS invoice_counters (
+    tenant_id  TEXT NOT NULL,
+    date_key   TEXT NOT NULL,
+    next_seq   INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (tenant_id, date_key)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_invoice_counters_tenant ON invoice_counters(tenant_id, date_key DESC)",
+  `CREATE TABLE IF NOT EXISTS idempotency_records (
+    id            TEXT PRIMARY KEY,
+    op_type       TEXT NOT NULL,
+    tenant_id     TEXT NOT NULL,
+    user_id       TEXT NOT NULL,
+    content_hash  TEXT NOT NULL,
+    result_id     TEXT,
+    result_json   TEXT,
+    created_at    TEXT NOT NULL,
+    confirmed_at  TEXT
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_idempotency_tenant_type ON idempotency_records(tenant_id, op_type, created_at DESC)",
   `CREATE TABLE IF NOT EXISTS cash_expenses (
     id              TEXT PRIMARY KEY,
     tenant_id       TEXT NOT NULL,

@@ -504,7 +504,7 @@ type SaleMetaUpdate = {
 
 function SaleDetailPanel({ detail, loading, onClose, onDeleted, onUpdated }: { detail: SaleDetail | null; loading: boolean; onClose: () => void; onDeleted: (id: string) => void; onUpdated: (updated: Partial<SaleDetail["sale"]>) => void }) {
   const session = sessionContext.current();
-  const isSuperAdmin = session?.user.role === "SUPERADMIN";
+  const isSuperAdmin = session?.user.role === "SUPERADMIN" || import.meta.env.DEV;
   const sale = detail?.sale ?? null;
 
   const [activeTab, setActiveTab] = useState<"info" | "stock">("info");

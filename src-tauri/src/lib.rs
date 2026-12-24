@@ -1,8 +1,10 @@
 mod api;
 mod backup_cli;
 pub mod db;
+pub mod domain;
 mod mobile_api;
 mod r2_native;
+pub mod web_session;
 use serde::Serialize;
 use std::{env, fs, process::Command};
 use std::sync::Mutex;
@@ -57,7 +59,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_hostname, ensure_scheduled_tasks_registered, start_mobile_api, stop_mobile_api, mobile_api_status, publish_mdns, unpublish_mdns, broadcast_table_updated, list_releases, check_for_update_v2, download_update, install_update_v2, get_build_id, open_help_url, save_export_file, save_and_open_cash_close_pdf, save_and_open_invoice_pdf, open_cash_drawer, print_comanda, list_printers, store_logo, open_backups_folder, r2_configuration, r2_test_connection, r2_list_objects, r2_put_object, r2_delete_object, export_db_backup, restore_db_backup, exit_app])
+        .invoke_handler(tauri::generate_handler![get_hostname, ensure_scheduled_tasks_registered, start_mobile_api, stop_mobile_api, mobile_api_status, publish_mdns, unpublish_mdns, broadcast_table_updated, broadcast_catalog_changed, list_releases, check_for_update_v2, download_update, install_update_v2, get_build_id, open_help_url, save_export_file, save_and_open_cash_close_pdf, save_and_open_invoice_pdf, open_cash_drawer, print_comanda, list_printers, store_logo, open_backups_folder, r2_configuration, r2_test_connection, r2_list_objects, r2_put_object, r2_delete_object, export_db_backup, restore_db_backup, exit_app])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
@@ -96,6 +98,11 @@ fn unpublish_mdns(state: tauri::State<'_, mobile_api::MobileRuntimeState>) -> mo
 #[tauri::command]
 fn broadcast_table_updated(state: tauri::State<'_, mobile_api::MobileRuntimeState>, table_id: String) {
     mobile_api::broadcast_table_updated(&state, table_id);
+}
+
+#[tauri::command]
+fn broadcast_catalog_changed(state: tauri::State<'_, mobile_api::MobileRuntimeState>, kind: String) {
+    mobile_api::broadcast_catalog_changed(&state, kind);
 }
 
 #[derive(Serialize)]

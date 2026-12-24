@@ -32,5 +32,6 @@ bcrypt = "0.15"
 jsonwebtoken = "9"
 mdns-sd = "0.11"
 tokio = { version = "1", features = ["net", "sync"] }
-tower-http = { version = "0.6", features = ["cors", "fs"] }
+tower-http = { version = "0.6", features = ["cors", "fs", "set-header"] }
+getrandom = "0.2"
 

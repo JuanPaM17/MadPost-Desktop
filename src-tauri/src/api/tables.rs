@@ -10,6 +10,15 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{broadcast, ApiContext, AuthUser};
+use crate::domain::authorization::{has_permission, PERM_TABLES_USE};
+
+fn check_tables_permission(user: &AuthUser) -> Option<(StatusCode, Json<Value>)> {
+    if !user.is_web_session { return None; }
+    if !has_permission(&user.permissions, PERM_TABLES_USE) {
+        return Some((StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": "Sin permiso: tables.use requerido." }))));
+    }
+    None
+}
 
 pub fn router() -> Router<ApiContext> {
     Router::new()
@@ -397,6 +406,7 @@ async fn get_floor_plan(
     State(context): State<ApiContext>,
     Extension(user): Extension<AuthUser>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 
@@ -518,6 +528,7 @@ async fn get_tables(
     State(context): State<ApiContext>,
     Extension(user): Extension<AuthUser>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 
@@ -580,6 +591,7 @@ async fn get_table(
     Extension(user): Extension<AuthUser>,
     Path(table_id): Path<String>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 
@@ -624,6 +636,7 @@ async fn get_order(
     Extension(user): Extension<AuthUser>,
     Path(table_id): Path<String>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
 
@@ -658,6 +671,7 @@ async fn open_order(
     Path(table_id): Path<String>,
     Json(body): Json<OpenOrderBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let user_id = user.user_id.clone();
     let db_path = context.db_path.clone();
@@ -717,6 +731,7 @@ async fn add_client(
     Path(table_id): Path<String>,
     Json(body): Json<AddClientBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -766,6 +781,7 @@ async fn add_items(
     Path(table_id): Path<String>,
     Json(body): Json<AddItemsBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -856,6 +872,7 @@ async fn delete_item(
     Extension(user): Extension<AuthUser>,
     Path((table_id, item_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -900,6 +917,7 @@ async fn patch_item_notes(
     Path((table_id, item_id)): Path<(String, String)>,
     Json(body): Json<PatchNotesBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -936,6 +954,7 @@ async fn put_item_sauces(
     Path((table_id, item_id)): Path<(String, String)>,
     Json(body): Json<PutItemSaucesBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -980,9 +999,10 @@ async fn pay_order(
     Path(table_id): Path<String>,
     Json(body): Json<PayBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let collector_id = user.user_id.clone();
-    let collector_name = user.username.clone();
+    let collector_name = user.display_name.clone();
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
 
@@ -1174,6 +1194,7 @@ async fn cancel_order(
     Extension(user): Extension<AuthUser>,
     Path(table_id): Path<String>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let user_id = user.user_id.clone();
     let db_path = context.db_path.clone();
@@ -1214,6 +1235,7 @@ async fn patch_delivery(
     Path(table_id): Path<String>,
     Json(body): Json<PatchDeliveryBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -1245,6 +1267,7 @@ async fn patch_card(
     Path(table_id): Path<String>,
     Json(body): Json<PatchCardBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -1276,6 +1299,7 @@ async fn patch_client_name(
     Path((table_id, client_id)): Path<(String, String)>,
     Json(body): Json<PatchNameBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -1303,6 +1327,7 @@ async fn patch_client_notes(
     Path((table_id, client_id)): Path<(String, String)>,
     Json(body): Json<PatchNotesBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
     let table_id_bc = table_id.clone();
@@ -1333,6 +1358,7 @@ async fn cancel_client(
     Extension(user): Extension<AuthUser>,
     Path((table_id, client_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let user_id = user.user_id.clone();
     let db_path = context.db_path.clone();
@@ -1391,6 +1417,7 @@ async fn transfer_items(
     Path(table_id): Path<String>,
     Json(body): Json<TransferItemsBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let user_id = user.user_id.clone();
     let db_path = context.db_path.clone();
@@ -1448,6 +1475,7 @@ async fn transfer_client(
     Path(table_id): Path<String>,
     Json(body): Json<TransferClientBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let user_id = user.user_id.clone();
     let db_path = context.db_path.clone();
@@ -1526,6 +1554,7 @@ async fn send_comanda(
     Path(table_id): Path<String>,
     Json(body): Json<SendComandaBody>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 
@@ -1685,6 +1714,7 @@ async fn list_comandas(
     Extension(user): Extension<AuthUser>,
     Path(table_id): Path<String>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
 
@@ -1724,6 +1754,7 @@ async fn reprint_comanda(
     Extension(user): Extension<AuthUser>,
     Path((table_id, comanda_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 
@@ -1777,6 +1808,7 @@ async fn list_receipts(
     Extension(user): Extension<AuthUser>,
     Path(table_id): Path<String>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
 
@@ -1816,12 +1848,13 @@ async fn print_receipt(
     Extension(user): Extension<AuthUser>,
     Path((_table_id, _sale_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = (user, context);
     // Impresión de recibo requiere IPC Tauri — no disponible desde API REST
     (StatusCode::OK, Json(serde_json::json!({
         "ok": false,
         "printError": "Impresion desde API movil no disponible; use la app de escritorio."
-    })))
+    }))).into_response()
 }
 
 // ---------------------------------------------------------------------------
@@ -1835,6 +1868,7 @@ async fn get_table_history(
     Extension(user): Extension<AuthUser>,
     Path(table_id): Path<String>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_tables_permission(&user) { return err.into_response(); }
     let _ = user;
     let db_path = context.db_path.clone();
 

@@ -2,6 +2,7 @@ import { sessionContext } from "../../core/session/SessionContext";
 import { auditService } from "../audit/AuditService";
 import { databaseManager } from "../../infrastructure/sqlite/DatabaseManager";
 import { pendingDeletesRepository, syncQueueRepository } from "../../infrastructure/sqlite/repositories";
+import { broadcastCatalogChanged } from "./catalogBroadcast";
 
 export type Sauce = { id: string; tenantId: string; name: string; active: number; createdAt: string; updatedAt: string };
 
@@ -23,6 +24,7 @@ class SauceService {
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`, [sauce.id, sauce.tenantId, sauce.name, sauce.active, sauce.createdAt, sauce.updatedAt]);
     await syncQueueRepository.enqueue("sauces", sauce.id, "INSERT", toPayload(sauce));
     await auditService.log(existing ? "EDITAR_SALSA" : "CREAR_SALSA", "CATALOGO", `Salsa: ${sauce.name}`, sauce.id);
+    broadcastCatalogChanged("sauces");
     return sauce;
   }
 
@@ -31,6 +33,7 @@ class SauceService {
     await database.execute("UPDATE sauces SET active = $1, updated_at = $2 WHERE id = $3 AND tenant_id = $4", [active ? 1 : 0, updatedAt, sauce.id, this.tenantId()]);
     await syncQueueRepository.enqueue("sauces", sauce.id, "UPDATE", { id: sauce.id, active });
     await auditService.log(active ? "ACTIVAR_SALSA" : "DESACTIVAR_SALSA", "CATALOGO", `Salsa: ${sauce.name}`, sauce.id);
+    broadcastCatalogChanged("sauces");
   }
 
   async remove(sauce: Sauce) {
@@ -39,6 +42,7 @@ class SauceService {
     await database.execute("DELETE FROM sauces WHERE id = $1 AND tenant_id = $2", [sauce.id, this.tenantId()]);
     await pendingDeletesRepository.enqueue("sauces", sauce.id);
     await auditService.log("ELIMINAR_SALSA", "CATALOGO", `Salsa: ${sauce.name}`, sauce.id);
+    broadcastCatalogChanged("sauces");
   }
 
   async maxSauces() {

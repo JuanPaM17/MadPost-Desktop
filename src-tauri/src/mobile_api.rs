@@ -10,9 +10,15 @@ use mdns_sd::{ServiceDaemon, ServiceInfo};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, net::{SocketAddr, TcpListener, UdpSocket}, path::PathBuf, sync::{Arc, Mutex}};
 use tokio::sync::{broadcast, oneshot};
-use tower_http::{cors::{Any, CorsLayer}, services::{ServeDir, ServeFile}};
+use tower_http::{
+    cors::{Any, CorsLayer},
+    services::{ServeDir, ServeFile},
+    set_header::SetResponseHeaderLayer,
+};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE};
+use axum::http::HeaderValue;
 
-use crate::api::{auth_middleware, verify_jwt, ApiContext, WsClientInfo};
+use crate::api::{web_or_jwt_middleware, verify_jwt, ApiContext, WsClientInfo};
 
 const API_PORT: u16 = 8765;
 
@@ -46,6 +52,10 @@ pub struct MobileRuntimeState {
     active_context_key: Mutex<Option<String>>,
     // Ruta al directorio dist-web/ distribuido con el instalador. None si no esta disponible.
     pub web_dist_path: Mutex<Option<PathBuf>>,
+    // Almacen de sesiones web. Persiste entre reinicios del servidor HTTP si el contexto no cambia.
+    pub web_sessions: std::sync::Arc<crate::web_session::WebSessionStore>,
+    // Rastreador de intentos fallidos de login (rate limiting).
+    pub login_attempts: std::sync::Arc<crate::web_session::LoginAttemptTracker>,
 }
 
 impl Default for MobileRuntimeState {
@@ -60,6 +70,8 @@ impl Default for MobileRuntimeState {
             server_state: Mutex::new(ApiServerState::Disabled),
             active_context_key: Mutex::new(None),
             web_dist_path: Mutex::new(None),
+            web_sessions: std::sync::Arc::new(crate::web_session::WebSessionStore::default()),
+            login_attempts: std::sync::Arc::new(crate::web_session::LoginAttemptTracker::default()),
         }
     }
 }
@@ -93,6 +105,12 @@ pub fn broadcast_table_updated(state: &MobileRuntimeState, table_id: String) {
     );
 }
 
+pub fn broadcast_catalog_changed(state: &MobileRuntimeState, kind: String) {
+    let _ = state.broadcast_tx.send(
+        serde_json::json!({ "type": "CATALOG_CHANGED", "kind": kind }).to_string()
+    );
+}
+
 /// Inicia el servidor HTTP.
 /// db_path: ruta absoluta al archivo SQLite que debe usar este servidor.
 /// Si el servidor ya esta activo para el mismo contexto (tenant+db), retorna sin reiniciar.
@@ -120,7 +138,11 @@ pub fn start_api(
             if current_key.as_deref() == Some(&context_key) {
                 return NativeResult { active: true, message: format!("MadPost API already listening on 0.0.0.0:{API_PORT}") };
             }
-            // Contexto diferente: detener antes de reiniciar. Soltar el lock de api primero.
+            // Contexto diferente: invalidar sesiones del contexto anterior antes de detener.
+            if let Some(ref old_key) = current_key {
+                state.web_sessions.invalidate_context(old_key);
+            }
+            // Detener servidor anterior. Soltar el lock de api primero.
             drop(api);
             stop_api_internal(state);
             unpublish_mdns_internal(state);
@@ -165,6 +187,9 @@ pub fn start_api(
         jwt_secret,
         clients: Arc::clone(&state.clients),
         broadcast_tx: state.broadcast_tx.clone(),
+        context_key: context_key.clone(),
+        web_sessions: std::sync::Arc::clone(&state.web_sessions),
+        login_attempts: std::sync::Arc::clone(&state.login_attempts),
     };
 
     tauri::async_runtime::spawn(async move {
@@ -201,7 +226,10 @@ pub fn stop_api(state: &MobileRuntimeState) -> NativeResult {
 
 /// Detiene el servidor HTTP y mDNS al cerrar la aplicacion.
 /// Invocado desde el handler RunEvent::Exit en lib.rs.
+/// Invalida todas las sesiones web activas para que el proximo inicio
+/// requiera login nuevamente.
 pub fn stop_api_on_exit(state: &MobileRuntimeState) {
+    state.web_sessions.invalidate_all();
     stop_api_internal(state);
     unpublish_mdns_internal(state);
     if let Ok(mut k) = state.active_context_key.lock() { *k = None; }
@@ -314,15 +342,49 @@ fn unpublish_mdns_internal(state: &MobileRuntimeState) -> NativeResult {
 // ---------------------------------------------------------------------------
 
 fn router(context: ApiContext, web_dist: Option<PathBuf>) -> Router {
-    let cors = CorsLayer::new()
+    // CORS: solo el proxy Vite de desarrollo (puerto 1421) y el origen mismo servidor.
+    // En produccion el frontend se sirve desde el mismo origen que la API (Axum ServeDir),
+    // por lo que peticiones normales no van cross-origin y CORS no aplica.
+    // El proxy Vite en dev necesita acceso desde localhost:1421 -> localhost:8765.
+    // Any solo se mantiene para /madpost-discovery (endpoint de descubrimiento, no sensible).
+    let cors_discovery = CorsLayer::new()
         .allow_origin(Any)
-        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE, Method::PUT])
+        .allow_methods([Method::GET])
         .allow_headers(Any);
+
+    let cors_api = CorsLayer::new()
+        .allow_origin([
+            "http://localhost:1421".parse::<HeaderValue>().unwrap_or(HeaderValue::from_static("http://localhost:1421")),
+            "http://127.0.0.1:1421".parse::<HeaderValue>().unwrap_or(HeaderValue::from_static("http://127.0.0.1:1421")),
+        ])
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE, Method::PUT])
+        .allow_headers([CONTENT_TYPE, AUTHORIZATION, COOKIE])
+        .allow_credentials(true);
+
+    // Cabeceras de seguridad para todas las respuestas.
+    // X-Content-Type-Options: evita MIME sniffing.
+    // X-Frame-Options: evita clickjacking.
+    let sec_cto = SetResponseHeaderLayer::overriding(
+        axum::http::header::HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    let sec_xfo = SetResponseHeaderLayer::overriding(
+        axum::http::header::HeaderName::from_static("x-frame-options"),
+        HeaderValue::from_static("SAMEORIGIN"),
+    );
 
     let public = crate::api::auth::public_router()
         .route("/ws", get(websocket))
-        .route("/madpost-discovery", get(discovery));
+        .layer(cors_api.clone());
 
+    // /madpost-discovery con CORS abierto (no sensible, necesario para descubrimiento desde otros origenes)
+    let discovery_route = axum::Router::new()
+        .route("/madpost-discovery", get(discovery))
+        .layer(cors_discovery);
+
+    // Las rutas protegidas aceptan JWT (mobile) y sesion web (cookie).
+    // web_or_jwt_middleware inyecta AuthUser con permisos para ambos casos.
+    // Los handlers verifican permisos via user.permissions cuando is_web_session=true.
     let protected = crate::api::auth::protected_router()
         .merge(crate::api::catalog::router())
         .merge(crate::api::config::router())
@@ -330,11 +392,11 @@ fn router(context: ApiContext, web_dist: Option<PathBuf>) -> Router {
         .merge(crate::api::dashboard::router())
         .merge(crate::api::sales::router())
         .merge(crate::api::tables::router())
-        .layer(middleware::from_fn_with_state(context.clone(), auth_middleware));
+        .layer(middleware::from_fn_with_state(context.clone(), web_or_jwt_middleware))
+        .layer(cors_api);
 
     // Las rutas de API tienen prioridad absoluta sobre el ServeDir.
-    // El fallback SPA solo aplica cuando ninguna ruta de API coincide.
-    let api_routes = public.merge(protected).with_state(context);
+    let api_routes = public.merge(protected).merge(discovery_route).with_state(context);
 
     match web_dist {
         Some(dist_path) => {
@@ -343,13 +405,14 @@ fn router(context: ApiContext, web_dist: Option<PathBuf>) -> Router {
                 .not_found_service(ServeFile::new(&index_path));
             api_routes
                 .fallback_service(serve_dir)
-                .layer(cors)
+                .layer(sec_xfo)
+                .layer(sec_cto)
         }
         None => {
-            // Sin dist-web disponible: devuelve 503 en rutas no-API
             api_routes
                 .fallback(no_web_ui)
-                .layer(cors)
+                .layer(sec_xfo)
+                .layer(sec_cto)
         }
     }
 }
@@ -382,13 +445,37 @@ async fn websocket(
     State(context): State<ApiContext>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     Query(params): Query<WsQueryParams>,
+    headers: axum::http::HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> impl IntoResponse {
     let from_loopback = address.ip().is_loopback();
-    let token_valid = from_loopback || params.token
+
+    // JWT token valido (mobile)
+    let jwt_valid = params.token
         .as_deref()
         .and_then(|t| verify_jwt(t, &context.jwt_secret))
         .is_some();
+
+    // Cookie de sesion web valida
+    let web_session_valid = {
+        use crate::web_session::SESSION_COOKIE_NAME;
+        let token = headers.get("cookie")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|cookie| {
+                for part in cookie.split(';') {
+                    let part = part.trim();
+                    if let Some(rest) = part.strip_prefix(SESSION_COOKIE_NAME) {
+                        if let Some(value) = rest.strip_prefix('=') {
+                            return Some(value.to_string());
+                        }
+                    }
+                }
+                None
+            });
+        token.and_then(|t| context.web_sessions.touch_and_get(&t, &context.context_key)).is_some()
+    };
+
+    let token_valid = from_loopback || jwt_valid || web_session_valid;
 
     if !token_valid {
         return (axum::http::StatusCode::UNAUTHORIZED, "Token invalido o expirado.").into_response();

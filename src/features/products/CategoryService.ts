@@ -2,6 +2,7 @@ import { sessionContext } from "../../core/session/SessionContext";
 import { auditService } from "../audit/AuditService";
 import { databaseManager } from "../../infrastructure/sqlite/DatabaseManager";
 import { pendingDeletesRepository, syncQueueRepository } from "../../infrastructure/sqlite/repositories";
+import { broadcastCatalogChanged } from "./catalogBroadcast";
 
 export type Category = { id: string; tenantId: string; name: string; sortOrder: number; showAdditions: number; showSauces: number; hidden: number; createdAt: string; updatedAt: string; productCount: number };
 
@@ -24,9 +25,10 @@ class CategoryService {
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, sort_order=excluded.sort_order, show_additions=excluded.show_additions, show_sauces=excluded.show_sauces, hidden=excluded.hidden, updated_at=excluded.updated_at`, [category.id, category.tenantId, category.name, category.sortOrder, category.showAdditions, category.showSauces, category.hidden, category.createdAt, category.updatedAt]);
     await syncQueueRepository.enqueue("categories", category.id, "INSERT", payload(category));
     if (logChange) await auditService.log(existing ? "EDITAR_CATEGORIA" : "CREAR_CATEGORIA", "CATALOGO", `Categoria: ${category.name}`, category.id);
+    broadcastCatalogChanged("categories");
     return category;
   }
-  async setHidden(category: Category, hidden: boolean) { const updated = await this.save({ ...category, hidden: hidden ? 1 : 0 }, { name: category.name, showAdditions: category.showAdditions === 1, showSauces: category.showSauces === 1 }, false); await auditService.log(hidden ? "DESACTIVAR_CATEGORIA" : "ACTIVAR_CATEGORIA", "CATALOGO", `Categoria: ${category.name}`, category.id); return updated; }
+  async setHidden(category: Category, hidden: boolean) { const updated = await this.save({ ...category, hidden: hidden ? 1 : 0 }, { name: category.name, showAdditions: category.showAdditions === 1, showSauces: category.showSauces === 1 }, false); await auditService.log(hidden ? "DESACTIVAR_CATEGORIA" : "ACTIVAR_CATEGORIA", "CATALOGO", `Categoria: ${category.name}`, category.id); broadcastCatalogChanged("categories"); return updated; }
   async deletionCheck(categoryId: string) { const database = await databaseManager.database(); const rows = await database.select<{ total: number }[]>("SELECT COUNT(*) AS total FROM products WHERE category_id = $1 AND tenant_id = $2", [categoryId, this.tenantId()]); const productCount = rows[0]?.total ?? 0; return { canDelete: productCount === 0, productCount }; }
   async remove(category: Category) {
     const database = await databaseManager.database(); const tenantId = this.tenantId();
@@ -35,6 +37,7 @@ class CategoryService {
     await syncQueueRepository.clearForRecord("categories", category.id);
     await pendingDeletesRepository.enqueue("categories", category.id);
     await auditService.log("ELIMINAR_CATEGORIA", "CATALOGO", `Categoria: ${category.name}`, category.id);
+    broadcastCatalogChanged("categories");
   }
 }
 function mapCategory(row: { id: string; tenant_id: string; name: string; sort_order: number; show_additions: number; show_sauces: number; hidden: number; created_at: string; updated_at: string; product_count: number }): Category { return { id: row.id, tenantId: row.tenant_id, name: row.name, sortOrder: row.sort_order, showAdditions: row.show_additions, showSauces: row.show_sauces, hidden: row.hidden, createdAt: row.created_at, updatedAt: row.updated_at, productCount: row.product_count }; }

@@ -1,6 +1,7 @@
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::get, Extension, Json, Router};
 use rusqlite::OptionalExtension;
 use super::{ApiContext, AuthUser};
+use crate::domain::authorization::{has_permission, PERM_HISTORY_VIEW};
 
 pub fn router() -> Router<ApiContext> {
     Router::new()
@@ -13,6 +14,9 @@ async fn summary(
 ) -> impl IntoResponse {
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
+    // Para sesiones web, incluir ventas solo si el usuario tiene history.view.
+    // Para JWT mobile (is_web_session=false) siempre se incluyen (backward compat).
+    let include_sales = !user.is_web_session || has_permission(&user.permissions, PERM_HISTORY_VIEW);
 
     let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
         let conn = crate::db::open(&db_path)?;
@@ -39,9 +43,9 @@ async fn summary(
             |row| row.get(0),
         ).map_err(|e| e.to_string())?;
 
-        // Total de mesas
+        // Total de mesas activas (tipo TABLE)
         let total_tables: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM restaurant_tables WHERE tenant_id=?1 AND COALESCE(active,1)=1",
+            "SELECT COUNT(*) FROM restaurant_tables WHERE tenant_id=?1 AND COALESCE(active,1)=1 AND type='TABLE'",
             rusqlite::params![tenant_id],
             |row| row.get(0),
         ).map_err(|e| e.to_string())?;
@@ -51,7 +55,15 @@ async fn summary(
             "SELECT COUNT(DISTINCT rt.id) \
              FROM restaurant_tables rt \
              INNER JOIN table_orders tor ON tor.table_id = rt.id AND tor.status='OPEN' \
-             WHERE rt.tenant_id=?1 AND COALESCE(rt.active,1)=1",
+             WHERE rt.tenant_id=?1 AND COALESCE(rt.active,1)=1 AND rt.type='TABLE'",
+            rusqlite::params![tenant_id],
+            |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+
+        // Stock bajo (insumos por debajo del umbral)
+        let low_stock_count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM supplies \
+             WHERE tenant_id=?1 AND stock IS NOT NULL AND low_stock_threshold IS NOT NULL AND stock <= low_stock_threshold",
             rusqlite::params![tenant_id],
             |row| row.get(0),
         ).map_err(|e| e.to_string())?;
@@ -66,12 +78,37 @@ async fn summary(
             }),
         };
 
-        Ok(serde_json::json!({
+        // Ventas de la caja activa (misma logica que HomeView Desktop)
+        let (today_sales, today_total) = if include_sales {
+            match &cash_json.get("id").and_then(|v| v.as_str()) {
+                Some(cash_id) => {
+                    let row: (i64, f64) = conn.query_row(
+                        "SELECT COUNT(*), COALESCE(SUM(total),0) FROM sales WHERE cash_session_id=?1",
+                        rusqlite::params![cash_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    ).map_err(|e| e.to_string())?;
+                    (row.0, row.1)
+                }
+                None => (0, 0.0),
+            }
+        } else {
+            (0, 0.0)
+        };
+
+        let mut payload = serde_json::json!({
             "cash": cash_json,
             "activeProducts": active_products,
             "totalTables": total_tables,
             "tablesWithOpenOrders": tables_with_open_orders,
-        }))
+            "lowStockCount": low_stock_count,
+        });
+
+        if include_sales {
+            payload["todaySales"] = serde_json::json!(today_sales);
+            payload["todayTotal"] = serde_json::json!(today_total);
+        }
+
+        Ok(payload)
     }).await;
 
     match result {

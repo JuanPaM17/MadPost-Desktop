@@ -2,6 +2,7 @@ import { sessionContext } from "../../core/session/SessionContext";
 import { auditService } from "../audit/AuditService";
 import { databaseManager } from "../../infrastructure/sqlite/DatabaseManager";
 import { pendingDeletesRepository, syncQueueRepository } from "../../infrastructure/sqlite/repositories";
+import { broadcastCatalogChanged } from "./catalogBroadcast";
 
 export type ComboItem = { id: string; productId: string; productName: string | null; productPrice: number | null; quantity: number };
 export type Combo = { id: string; tenantId: string; name: string; price: number; active: number; createdAt: string; updatedAt: string; items: ComboItem[]; deletionReason: string | null };
@@ -35,10 +36,11 @@ class ComboService {
     for (const item of items) { const saved = { ...item, id: item.id || crypto.randomUUID() }; await database.execute("INSERT INTO combo_items(id, combo_id, product_id, quantity) VALUES ($1,$2,$3,$4)", [saved.id, combo.id, saved.productId, saved.quantity]); await syncQueueRepository.enqueue("combo_items", saved.id, "INSERT", { id: saved.id, combo_id: combo.id, product_id: saved.productId, quantity: saved.quantity }); savedItems.push(saved); }
     const result = { ...combo, items: savedItems };
     await auditService.log(existing ? "EDITAR_COMBO" : "CREAR_COMBO", "CATALOGO", `Combo: ${result.name} | Precio: $${result.price}`, result.id);
+    broadcastCatalogChanged("combos");
     return result;
   }
-  async setActive(combo: Combo, active: boolean) { const database = await databaseManager.database(); await database.execute("UPDATE combos SET active=$1, updated_at=$2 WHERE id=$3 AND tenant_id=$4", [active ? 1 : 0, new Date().toISOString(), combo.id, this.tenantId()]); await syncQueueRepository.enqueue("combos", combo.id, "UPDATE", { id: combo.id, active }); await auditService.log(active ? "ACTIVAR_COMBO" : "DESACTIVAR_COMBO", "CATALOGO", `Combo: ${combo.name} | Precio: $${combo.price}`, combo.id); }
-  async remove(combo: Combo) { const database = await databaseManager.database(); await database.execute("DELETE FROM sync_queue WHERE table_name='combo_items' AND record_id IN (SELECT id FROM combo_items WHERE combo_id=$1) AND synced_at IS NULL", [combo.id]); await syncQueueRepository.clearForRecord("combos", combo.id); await database.execute("DELETE FROM combo_items WHERE combo_id=$1", [combo.id]); await database.execute("DELETE FROM combos WHERE id=$1 AND tenant_id=$2", [combo.id, this.tenantId()]); await pendingDeletesRepository.enqueue("combos", combo.id); await auditService.log("ELIMINAR_COMBO", "CATALOGO", `Combo: ${combo.name} | Precio: $${combo.price}`, combo.id); }
+  async setActive(combo: Combo, active: boolean) { const database = await databaseManager.database(); await database.execute("UPDATE combos SET active=$1, updated_at=$2 WHERE id=$3 AND tenant_id=$4", [active ? 1 : 0, new Date().toISOString(), combo.id, this.tenantId()]); await syncQueueRepository.enqueue("combos", combo.id, "UPDATE", { id: combo.id, active }); await auditService.log(active ? "ACTIVAR_COMBO" : "DESACTIVAR_COMBO", "CATALOGO", `Combo: ${combo.name} | Precio: $${combo.price}`, combo.id); broadcastCatalogChanged("combos"); }
+  async remove(combo: Combo) { const database = await databaseManager.database(); await database.execute("DELETE FROM sync_queue WHERE table_name='combo_items' AND record_id IN (SELECT id FROM combo_items WHERE combo_id=$1) AND synced_at IS NULL", [combo.id]); await syncQueueRepository.clearForRecord("combos", combo.id); await database.execute("DELETE FROM combo_items WHERE combo_id=$1", [combo.id]); await database.execute("DELETE FROM combos WHERE id=$1 AND tenant_id=$2", [combo.id, this.tenantId()]); await pendingDeletesRepository.enqueue("combos", combo.id); await auditService.log("ELIMINAR_COMBO", "CATALOGO", `Combo: ${combo.name} | Precio: $${combo.price}`, combo.id); broadcastCatalogChanged("combos"); }
 }
 function comboPayload(combo: Combo) { return { id: combo.id, tenant_id: combo.tenantId, name: combo.name, price: combo.price, active: combo.active === 1, created_at: combo.createdAt, updated_at: combo.updatedAt }; }
 export const comboService = new ComboService();

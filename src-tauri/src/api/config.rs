@@ -1,6 +1,15 @@
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::get, Extension, Json, Router};
 use rusqlite::OptionalExtension;
 use super::{ApiContext, AuthUser};
+use crate::domain::authorization::{has_any_permission, PERM_POS_USE, PERM_TABLES_USE};
+
+fn check_config_permission(user: &AuthUser) -> Option<(StatusCode, Json<serde_json::Value>)> {
+    if !user.is_web_session { return None; }
+    if !has_any_permission(&user.permissions, &[PERM_POS_USE, PERM_TABLES_USE]) {
+        return Some((StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": "Sin permiso: pos.use o tables.use requerido." }))));
+    }
+    None
+}
 
 pub fn router() -> Router<ApiContext> {
     Router::new()
@@ -12,6 +21,7 @@ async fn max_sauces(
     State(context): State<ApiContext>,
     Extension(user): Extension<AuthUser>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_config_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 
@@ -36,6 +46,7 @@ async fn delivery_types(
     State(context): State<ApiContext>,
     Extension(user): Extension<AuthUser>,
 ) -> impl IntoResponse {
+    if let Some(err) = check_config_permission(&user) { return err.into_response(); }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 

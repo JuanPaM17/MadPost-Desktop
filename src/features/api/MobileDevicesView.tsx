@@ -1,5 +1,5 @@
 import { Badge, Box, Button, Code, Flex, Heading, Input, Stack, Switch, Table, Text } from "@chakra-ui/react";
-import { Check, Play, QrCode, RefreshCw, RotateCw, Server, Square, Trash2, Wifi } from "lucide-react";
+import { Check, Play, QrCode, RefreshCw, RotateCw, Server, Square, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useState } from "react";
 import { AppTabs } from "../../components/ui/AppTabs";
@@ -67,7 +67,8 @@ function ConnectionTab() {
   }, [refresh]);
 
   const address = status?.active && status.local_ip ? `${status.local_ip}:${status.port}` : null;
-  const qrValue = status?.local_ip ? `madpost://connect?host=${status.local_ip}&port=${status.port}&name=${encodeURIComponent(tenantName)}&address=${encodeURIComponent(tenantAddress)}` : "";
+  const webUrl = status?.local_ip ? `http://${status.local_ip}:${status.port}` : "";
+  const qrValue = webUrl;
 
   async function toggleAutoStart(enabled: boolean) {
     setAutoStart(enabled);
@@ -209,7 +210,8 @@ function ConnectionTab() {
             <Flex mt="4" direction={{ base: "column", md: "row" }} align="center" gap="6">
               <Box p="3" bg="white" borderWidth="1px" borderColor="gray.200"><QRCodeSVG value={qrValue} size={220} level="M" marginSize={2} /></Box>
               <Box>
-                <Text fontWeight="semibold">Escanea el codigo QR desde MadPost en tu celular.</Text>
+                <Text fontWeight="semibold" mb="2">Escanea el codigo QR o abre esta direccion en el navegador del celular.</Text>
+                <Code fontSize="sm" colorPalette="purple" px="2" py="1" borderRadius="sm">{webUrl}</Code>
               </Box>
             </Flex>
           ) : (
@@ -221,16 +223,18 @@ function ConnectionTab() {
         </Card>
 
         <Card>
-          <Heading size="sm">Como conectar un celular</Heading>
+          <Heading size="sm">Como conectar desde un celular o tablet</Heading>
           <Stack mt="4" gap="2">
-            {["Conecta el celular a la misma red WiFi que esta computadora.", "Activa el servidor usando el boton Iniciar de arriba.", "Abre MadPost en el celular.", "La aplicacion detectara el negocio o podras escanear el codigo QR.", "Inicia sesion con tu usuario y contrasena de MadPost.", "Las mesas y ventas se actualizaran en tiempo real."].map((text, index) => (
+            {[
+              "Conecta el celular a la misma red WiFi que esta computadora.",
+              "Activa el servidor usando el boton Iniciar de arriba.",
+              "Escanea el codigo QR o escribe la direccion IP en el navegador del celular.",
+              "Inicia sesion con tu usuario y contrasena de MadPost.",
+              "Las mesas y ventas se actualizaran en tiempo real.",
+            ].map((text, index) => (
               <Flex key={text} gap="3"><Badge colorPalette="purple">{index + 1}</Badge><Text>{text}</Text></Flex>
             ))}
           </Stack>
-          <Flex mt="5" gap="2" p="3" bg="yellow.50" color="yellow.800" borderRadius="sm">
-            <Wifi size={18} />
-            <Text fontSize="sm">La caja debe estar abierta desde el PC para que el movil pueda registrar ventas.</Text>
-          </Flex>
         </Card>
       </Stack>
     </Box>

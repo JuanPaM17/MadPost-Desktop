@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{broadcast, ApiContext, AuthUser};
+use crate::domain::authorization::{has_permission, PERM_POS_USE, PERM_HISTORY_VIEW};
 
 pub fn router() -> Router<ApiContext> {
     Router::new()
@@ -135,15 +136,6 @@ fn err409(msg: impl Into<String>) -> (StatusCode, Json<Value>) {
     (StatusCode::CONFLICT, Json(serde_json::json!({ "error": msg.into() })))
 }
 
-fn next_invoice_number(conn: &rusqlite::Connection, tenant_id: &str, now: &str) -> String {
-    let today = &now[..10];
-    let count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM sales WHERE tenant_id=?1 AND created_at >= ?2",
-        rusqlite::params![tenant_id, format!("{today}T00:00:00")],
-        |r| r.get(0),
-    ).unwrap_or(0);
-    format!("{}-{:04}", today, count + 1)
-}
 
 // ---------------------------------------------------------------------------
 // POST /api/v1/sales
@@ -154,16 +146,19 @@ async fn create_sale(
     Extension(user): Extension<AuthUser>,
     Json(body): Json<CreateSaleBody>,
 ) -> impl IntoResponse {
+    if user.is_web_session && !has_permission(&user.permissions, PERM_POS_USE) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": "Sin permiso: pos.use requerido." }))).into_response();
+    }
     let tenant_id = user.tenant_id.clone();
     let user_id = user.user_id.clone();
-    let user_name = user.username.clone();
+    let user_name = user.display_name.clone();
     let ctx = context.clone();
     let db_path = context.db_path.clone();
 
     let result = tokio::task::spawn_blocking(move || -> Result<Value, (StatusCode, Json<Value>)> {
-        let conn = open_db(&db_path).map_err(|e| err500(e))?;
+        let mut conn = open_db(&db_path).map_err(|e| err500(e))?;
 
-        // Validar caja abierta
+        // Leer datos que no requieren transaccion antes de abrirla
         let session_id: String = conn.query_row(
             "SELECT id FROM cash_sessions WHERE tenant_id=?1 AND status='OPEN' ORDER BY opened_at DESC LIMIT 1",
             rusqlite::params![tenant_id],
@@ -171,7 +166,6 @@ async fn create_sale(
         ).optional().map_err(|e| err500(e.to_string()))?
             .ok_or_else(|| err409("No hay caja abierta."))?;
 
-        // Resolver domicilio
         let (delivery_type_name, delivery_price) = if let Some(dtid) = body.delivery_type_id.as_deref().filter(|s| !s.is_empty()) {
             let row = conn.query_row(
                 "SELECT name, price FROM delivery_types WHERE id=?1",
@@ -198,9 +192,74 @@ async fn create_sale(
 
         let now = now_iso();
         let sale_id = new_uuid();
-        let invoice_number = next_invoice_number(&conn, &tenant_id, &now);
 
-        conn.execute(
+        // OpContext minimo para domain::invoice (is_demo=false en web real)
+        let op_ctx = crate::domain::context::OpContext {
+            tenant_id: tenant_id.clone(),
+            db_path: db_path.clone(),
+            user_id: user_id.clone(),
+            user_name: user_name.clone(),
+            is_demo: false,
+        };
+
+        // Transaccion Immediate — garantiza numero de factura atomico y unico
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| err500(e.to_string()))?;
+
+        let date_key = crate::domain::invoice::date_key_from_iso(&now);
+        let invoice_number = crate::domain::invoice::next_invoice_number(&tx, &op_ctx, &date_key)
+            .map_err(|e| err500(e.to_string()))?;
+
+        // sync_queue helper (opera sobre &tx)
+        let sq = |tx: &rusqlite::Transaction, table: &str, record_id: &str, action: &str, payload: serde_json::Value| -> Result<(), String> {
+            tx.execute(
+                "INSERT INTO sync_queue(table_name,record_id,action,payload_json,created_at,retry_count) VALUES(?1,?2,?3,?4,?5,0)",
+                rusqlite::params![table, record_id, action, payload.to_string(), now],
+            ).map_err(|e| e.to_string())?;
+            Ok(())
+        };
+
+        // stock helper: descuenta producto + insumos (opera sobre &tx)
+        let deduct_product = |tx: &rusqlite::Transaction, product_id: &str, product_name: &str, qty: f64, sale_item_id: &str| -> Result<(), String> {
+            let stock_row: Option<f64> = tx.query_row(
+                "SELECT stock FROM products WHERE id=?1 AND stock IS NOT NULL",
+                rusqlite::params![product_id], |r| r.get(0),
+            ).optional().map_err(|e| e.to_string())?.flatten();
+            if let Some(before) = stock_row {
+                let after = before - qty;
+                tx.execute("UPDATE products SET stock=stock-?1 WHERE id=?2 AND stock IS NOT NULL", rusqlite::params![qty, product_id]).map_err(|e| e.to_string())?;
+                let log_id = new_uuid();
+                tx.execute(
+                    "INSERT INTO stock_logs(id,tenant_id,user_id,user_name,item_type,item_id,item_name,delta,stock_before,stock_after,created_at) VALUES(?1,?2,?3,?4,'PRODUCT',?5,?6,?7,?8,?9,?10)",
+                    rusqlite::params![log_id, tenant_id, user_id, user_name, product_id, format!("{product_name} [Factura {invoice_number}]"), -qty, before, after, now],
+                ).map_err(|e| e.to_string())?;
+                sq(tx, "stock_logs", &log_id, "INSERT", serde_json::json!({"id":log_id,"tenant_id":tenant_id,"user_id":user_id,"user_name":user_name,"item_type":"PRODUCT","item_id":product_id,"item_name":format!("{product_name} [Factura {invoice_number}]"),"delta":-qty,"stock_before":before,"stock_after":after,"created_at":now,"reason":null}))?;
+                sq(tx, "products", product_id, "UPDATE", serde_json::json!({"id":product_id,"stock":after,"updated_at":now}))?;
+            }
+            let mut stmt = tx.prepare("SELECT ps.supply_id, s.name, ps.quantity_per_sale FROM product_supplies ps JOIN supplies s ON s.id=ps.supply_id WHERE ps.product_id=?1 AND ps.deduct_mode='always'").map_err(|e| e.to_string())?;
+            let supply_rows: Vec<(String, String, f64)> = stmt.query_map(rusqlite::params![product_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(|e| e.to_string())?.filter_map(|r| r.ok()).collect();
+            for (supply_id, supply_name, qps) in supply_rows {
+                let to_deduct = qps * qty;
+                let sbefore: f64 = tx.query_row("SELECT COALESCE(stock,0) FROM supplies WHERE id=?1", rusqlite::params![supply_id], |r| r.get(0)).map_err(|e| e.to_string())?;
+                let safter = sbefore - to_deduct;
+                tx.execute("UPDATE supplies SET stock=stock-?1,updated_at=?2 WHERE id=?3", rusqlite::params![to_deduct, now, supply_id]).map_err(|e| e.to_string())?;
+                let log_id = new_uuid();
+                let log_name = format!("{supply_name} ({product_name}) [Factura {invoice_number}]");
+                tx.execute(
+                    "INSERT INTO stock_logs(id,tenant_id,user_id,user_name,item_type,item_id,item_name,delta,stock_before,stock_after,created_at) VALUES(?1,?2,?3,?4,'SUPPLY',?5,?6,?7,?8,?9,?10)",
+                    rusqlite::params![log_id, tenant_id, user_id, user_name, supply_id, log_name, -to_deduct, sbefore, safter, now],
+                ).map_err(|e| e.to_string())?;
+                sq(tx, "stock_logs", &log_id, "INSERT", serde_json::json!({"id":log_id,"tenant_id":tenant_id,"user_id":user_id,"user_name":user_name,"item_type":"SUPPLY","item_id":supply_id,"item_name":log_name,"delta":-to_deduct,"stock_before":sbefore,"stock_after":safter,"created_at":now,"reason":null}))?;
+                sq(tx, "supplies", &supply_id, "UPDATE", serde_json::json!({"id":supply_id,"stock":safter,"updated_at":now}))?;
+                let sis_id = new_uuid();
+                tx.execute("INSERT INTO sale_item_supplies(id,tenant_id,sale_item_id,supply_id,supply_name,deducted,quantity_deducted,skipped_reason,created_at) VALUES(?1,?2,?3,?4,?5,1,?6,NULL,?7)", rusqlite::params![sis_id, tenant_id, sale_item_id, supply_id, supply_name, to_deduct, now]).map_err(|e| e.to_string())?;
+                sq(tx, "sale_item_supplies", &sis_id, "INSERT", serde_json::json!({"id":sis_id,"tenant_id":tenant_id,"sale_item_id":sale_item_id,"supply_id":supply_id,"supply_name":supply_name,"deducted":true,"quantity_deducted":to_deduct,"skipped_reason":null,"created_at":now}))?;
+            }
+            Ok(())
+        };
+
+        tx.execute(
             "INSERT INTO sales(id,tenant_id,user_id,cash_session_id,total,payment_method,cash_given,change_given,invoice_number,notes,created_at,is_delivery,table_order_id,cash_amount,card_amount,delivery_price,client_name,collected_by_user_id,collected_by_display_name,delivery_type_id,delivery_type_name,subtotal) \
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,NULL,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
             rusqlite::params![
@@ -214,14 +273,24 @@ async fn create_sale(
                 user_id, user_name,
                 body.delivery_type_id.as_deref().filter(|s| !s.is_empty()),
                 delivery_type_name,
-                body.total, // subtotal = total antes de delivery
+                body.total,
             ],
         ).map_err(|e| err500(e.to_string()))?;
 
-        // Insertar items
+        sq(&tx, "sales", &sale_id, "INSERT", serde_json::json!({
+            "id":sale_id,"tenant_id":tenant_id,"user_id":user_id,"cash_session_id":session_id,
+            "total":body.total,"payment_method":payment_method_db,
+            "cash_given":cash_given,"change_given":change_given,"invoice_number":invoice_number,
+            "notes":body.notes,"created_at":now,"is_delivery":if is_delivery{1}else{0},"table_order_id":null,
+            "cash_amount":cash_amount,"card_amount":card_amount,"delivery_price":delivery_price,
+            "client_name":body.client_name,"collected_by_user_id":user_id,"collected_by_display_name":user_name,
+            "delivery_type_id":body.delivery_type_id,"delivery_type_name":delivery_type_name,"subtotal":body.total
+        })).map_err(|e| err500(e))?;
+
+        let mut item_count = 0_f64;
         for item in &body.items {
             let item_id = new_uuid();
-            conn.execute(
+            tx.execute(
                 "INSERT INTO sale_items(id,sale_id,product_id,product_name,quantity,unit_price,subtotal,notes,selected_option,combo_id,combo_sale_item_id,original_unit_price,category_name) \
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
                 rusqlite::params![
@@ -229,29 +298,93 @@ async fn create_sale(
                     item.quantity, item.unit_price, item.subtotal,
                     item.notes.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()),
                     item.selected_option, item.combo_id, item.combo_sale_item_id,
-                    item.unit_price, // original_unit_price
-                    item.category_name,
+                    item.unit_price, item.category_name,
                 ],
             ).map_err(|e| err500(e.to_string()))?;
+            sq(&tx, "sale_items", &item_id, "INSERT", serde_json::json!({
+                "id":item_id,"sale_id":sale_id,"product_id":item.product_id,"product_name":item.product_name,
+                "quantity":item.quantity,"unit_price":item.unit_price,"subtotal":item.subtotal,
+                "notes":item.notes,"selected_option":item.selected_option,
+                "combo_id":item.combo_id,"combo_sale_item_id":item.combo_sale_item_id,
+                "original_unit_price":item.unit_price,"category_name":item.category_name
+            })).map_err(|e| err500(e))?;
+
+            item_count += item.quantity;
+
+            if item.combo_sale_item_id.is_none() {
+                if let Some(pid) = item.product_id.as_deref().filter(|s| !s.is_empty()) {
+                    deduct_product(&tx, pid, &item.product_name, item.quantity, &item_id).map_err(|e| err500(e))?;
+                }
+            }
 
             for add in item.additions.as_deref().unwrap_or(&[]) {
                 if add.quantity <= 0.0 { continue; }
-                conn.execute(
+                let aid = new_uuid();
+                tx.execute(
                     "INSERT INTO sale_item_additions(id,sale_item_id,addition_id,addition_name,price,quantity) VALUES(?1,?2,?3,?4,?5,?6)",
-                    rusqlite::params![new_uuid(), item_id, add.addition_id, add.addition_name, add.price, add.quantity],
+                    rusqlite::params![aid, item_id, add.addition_id, add.addition_name, add.price, add.quantity],
                 ).map_err(|e| err500(e.to_string()))?;
+                sq(&tx, "sale_item_additions", &aid, "INSERT", serde_json::json!({"id":aid,"sale_item_id":item_id,"addition_id":add.addition_id,"addition_name":add.addition_name,"price":add.price,"quantity":add.quantity})).map_err(|e| err500(e))?;
+                if let Some(add_id) = add.addition_id.as_deref().filter(|s| !s.is_empty()) {
+                    let stock_row: Option<(f64, f64)> = tx.query_row(
+                        "SELECT COALESCE(quantity_per_sale,1), stock FROM additions WHERE id=?1 AND stock IS NOT NULL",
+                        rusqlite::params![add_id], |r| Ok((r.get(0)?, r.get(1)?)),
+                    ).optional().map_err(|e| err500(e.to_string()))?;
+                    if let Some((qps, before)) = stock_row {
+                        let to_deduct = qps * add.quantity * item.quantity;
+                        let after = before - to_deduct;
+                        tx.execute("UPDATE additions SET stock=stock-?1 WHERE id=?2 AND stock IS NOT NULL", rusqlite::params![to_deduct, add_id]).map_err(|e| err500(e.to_string()))?;
+                        let log_id = new_uuid();
+                        tx.execute("INSERT INTO stock_logs(id,tenant_id,user_id,user_name,item_type,item_id,item_name,delta,stock_before,stock_after,created_at) VALUES(?1,?2,?3,?4,'ADDITION',?5,?6,?7,?8,?9,?10)",
+                            rusqlite::params![log_id, tenant_id, user_id, user_name, add_id, format!("{} [Factura {invoice_number}]", add.addition_name), -to_deduct, before, after, now]).map_err(|e| err500(e.to_string()))?;
+                        sq(&tx, "stock_logs", &log_id, "INSERT", serde_json::json!({"id":log_id,"tenant_id":tenant_id,"user_id":user_id,"user_name":user_name,"item_type":"ADDITION","item_id":add_id,"item_name":format!("{} [Factura {invoice_number}]", add.addition_name),"delta":-to_deduct,"stock_before":before,"stock_after":after,"created_at":now,"reason":null})).map_err(|e| err500(e))?;
+                    }
+                }
             }
             for sauce in item.sauces.as_deref().unwrap_or(&[]) {
-                conn.execute(
+                let sid = new_uuid();
+                tx.execute(
                     "INSERT INTO sale_item_sauces(id,sale_item_id,sauce_id,sauce_name) VALUES(?1,?2,?3,?4)",
-                    rusqlite::params![new_uuid(), item_id, sauce.sauce_id, sauce.sauce_name],
+                    rusqlite::params![sid, item_id, sauce.sauce_id, sauce.sauce_name],
                 ).map_err(|e| err500(e.to_string()))?;
+                sq(&tx, "sale_item_sauces", &sid, "INSERT", serde_json::json!({"id":sid,"sale_item_id":item_id,"sauce_id":sauce.sauce_id,"sauce_name":sauce.sauce_name})).map_err(|e| err500(e))?;
             }
         }
 
+        // Auditoría CREAR_VENTA
+        let audit_id = new_uuid();
+        let origin = if is_delivery { "Domicilio" } else { "POS" };
+        let audit_detail = format!("Factura #{invoice_number} | {origin} | {} producto(s) | Total: ${} | Pago: {}", item_count as i64, body.total, payment_method);
+        tx.execute(
+            "INSERT INTO audit_log(id,tenant_id,user_id,user_name,action,entity_type,entity_id,details,created_at) VALUES(?1,?2,?3,?4,'CREAR_VENTA','VENTA',?5,?6,?7)",
+            rusqlite::params![audit_id, tenant_id, user_id, user_name, sale_id, audit_detail, now],
+        ).map_err(|e| err500(e.to_string()))?;
+
+        for (sort_order, item) in body.items.iter().enumerate() {
+            let adds: Vec<String> = item.additions.as_deref().unwrap_or(&[]).iter()
+                .filter(|a| a.quantity > 0.0)
+                .map(|a| format!("{}x {}", a.quantity as i64, a.addition_name))
+                .collect();
+            let sauces_names: Vec<String> = item.sauces.as_deref().unwrap_or(&[]).iter()
+                .map(|s| s.sauce_name.clone())
+                .collect();
+            let note = serde_json::json!({
+                "opt": item.selected_option,
+                "adds": adds,
+                "sauces": sauces_names,
+                "clientNote": item.notes.as_deref().filter(|s| !s.is_empty()),
+            }).to_string();
+            tx.execute(
+                "INSERT INTO audit_log_items(id,audit_id,sort_order,label,quantity,unit_price,subtotal,note) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                rusqlite::params![new_uuid(), audit_id, sort_order as i64, item.product_name, item.quantity, item.unit_price, item.subtotal, note],
+            ).map_err(|e| err500(e.to_string()))?;
+        }
+
+        tx.commit().map_err(|e| err500(e.to_string()))?;
+
         broadcast(&ctx, serde_json::json!({ "type": "SALE_CREATED", "tableId": null, "orderId": null, "saleId": sale_id }));
 
-        Ok(serde_json::json!({ "id": sale_id, "invoiceNumber": invoice_number }))
+        Ok(serde_json::json!({ "id": sale_id, "invoiceNumber": invoice_number, "changeGiven": change_given }))
     }).await;
 
     match result {
@@ -270,6 +403,9 @@ async fn list_sales(
     Extension(user): Extension<AuthUser>,
     Query(query): Query<ListSalesQuery>,
 ) -> impl IntoResponse {
+    if user.is_web_session && !has_permission(&user.permissions, PERM_HISTORY_VIEW) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": "Sin permiso: history.view requerido." }))).into_response();
+    }
     let tenant_id = user.tenant_id.clone();
     let user_id = user.user_id.clone();
     let role = user.role.clone();
@@ -345,6 +481,9 @@ async fn get_sale(
     Extension(user): Extension<AuthUser>,
     Path(sale_id): Path<String>,
 ) -> impl IntoResponse {
+    if user.is_web_session && !has_permission(&user.permissions, PERM_HISTORY_VIEW) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": "Sin permiso: history.view requerido." }))).into_response();
+    }
     let tenant_id = user.tenant_id.clone();
     let db_path = context.db_path.clone();
 

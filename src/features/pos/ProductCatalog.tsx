@@ -115,7 +115,7 @@ export function ProductGrid({
   if (!items.length) return <Text flex="1" py="16" textAlign="center" color="gray.500">No hay productos para mostrar.</Text>;
   return (
     <Box mt="5" flex="1" minH="0" overflowY="auto" pr="2">
-      <Grid templateColumns="repeat(auto-fill, 158px)" gap="3">
+      <Grid templateColumns="repeat(auto-fill, minmax(140px, 1fr))" gap="3">
         {items.map((item) => {
           // Para combos, el stock efectivo es el mínimo de sus hijos
           let curStock: number | null = null;
@@ -137,7 +137,7 @@ export function ProductGrid({
           return (
             <Button
               key={`${item.kind}-${item.id}`}
-              w="158px" h="100px" p="3"
+              w="full" h="100px" p="3"
               alignItems="stretch" justifyContent="space-between" flexDirection="column"
               bg={empty ? "red.50" : low ? "orange.50" : "white"}
               borderWidth="1px"
@@ -183,7 +183,7 @@ export function AdditionsGrid({ additions, quantities, onChange }: {
   onChange: (id: string, delta: number) => void;
 }) {
   return (
-    <Grid templateColumns="repeat(3, 1fr)" gap="3">
+    <Grid templateColumns="repeat(auto-fill, minmax(130px, 1fr))" gap="3">
       {additions.map((addition) => {
         const quantity = quantities[addition.id] ?? 0;
         const disabled = addition.stock !== null && addition.stock <= 0;
